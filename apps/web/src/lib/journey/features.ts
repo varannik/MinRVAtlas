@@ -25,6 +25,14 @@ export function cortexHref(id: CapabilityId, journey: string, project: string | 
   return `/cortex?${params.toString()}`;
 }
 
+/** Cortex with Add to Cortex open, for this journey's project, with a way back to the journey. */
+export function addToCortexHref(journey: string, project: string | null): string {
+  const params = new URLSearchParams({ add: "1", back: journey });
+  if (project) params.set("project", project);
+  else params.set("practice", "1");
+  return `/cortex?${params.toString()}`;
+}
+
 export function featuresFor(task: JourneyTask): FeatureUse[] {
   return task.cortex.uses;
 }

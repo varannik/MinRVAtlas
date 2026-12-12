@@ -102,6 +102,8 @@ interface JourneyState extends JourneyRecord {
   hoverTask: (id: string | null) => void;
   answer: (taskId: string, answer: Answer) => void;
   draft: (taskId: string) => void;
+  /** Send the draft as the person refined it, for Cortex to check again. */
+  revise: (taskId: string, draft: string[]) => void;
   accept: (taskId: string) => void;
   advance: () => Promise<void>;
   dismissError: () => void;
@@ -423,6 +425,8 @@ export const useJourney = create<JourneyState>()(
       },
 
       draft: (taskId) => void run({ action: "draft", taskId }, taskState(get().base.tasks, taskId)),
+
+      revise: (taskId, draft) => void run({ action: "revise", taskId, draft }, { ...taskState(get().base.tasks, taskId), draft }),
 
       accept: (taskId) => void run({ action: "accept", taskId }),
 

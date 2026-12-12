@@ -420,7 +420,7 @@ function baseCheck(task: JourneyTask, state: TaskState, answers: Answers): Verdi
 export function checkAnswer(task: JourneyTask, state: TaskState, answers: Answers, context: CheckContext): Verdict {
   const failed = baseCheck(task, state, answers);
   if (failed) return failed;
-  if (task.input.type === "draft") return checkDraft(task, answers, context.plan);
+  if (task.input.type === "draft") return checkDraft(task, state, answers, context.plan);
 
   const fallback = (): string => {
     if (task.input.type === "file") {
@@ -462,6 +462,70 @@ for (const step of STEP_DEFS) {
 }
 
 // ── Drafts ──────────────────────────────────────────────────────────────────
+//
+// A draft is lines, the first its title. A line "Part: text" names a part of the
+// document. Cortex fills each {token} from earlier answers and leaves each [hint]
+// (or a ____ blank) for the person to write in.
+
+const TOKEN = /\{([a-z0-9:.\-]+)\}/gi;
+const FILL = /\[[^\]\n]+\]|_{4,}/g;
+
+/** The task that answers a draft's {token}. */
+const TOKEN_TASK: Record<string, string> = {
+  location: "setup.location",
+  methodology: "methodology.pick",
+  modules: "methodology.pick",
+  registry: "methodology.registry",
+  credits: "methodology.registry",
+  period: "monitor.period",
+};
+
+/** Whether a draft line still has a [hint] or a blank for the person to write in. */
+export function hasToFill(text: string): boolean {
+  return new RegExp(FILL.source).test(text);
+}
+
+/** Where the person writes first in a part's text: the first [hint] or blank, or null. */
+export function firstToFill(text: string): { start: number; end: number } | null {
+  const match = new RegExp(FILL.source).exec(text);
+  return match ? { start: match.index, end: match.index + match[0].length } : null;
+}
+
+/** The [hint] or blank the caret is in, or null. */
+export function toFillAt(text: string, caret: number): { start: number; end: number } | null {
+  for (const match of text.matchAll(new RegExp(FILL.source, "g"))) {
+    const end = match.index + match[0].length;
+    if (caret >= match.index && caret <= end) return { start: match.index, end };
+  }
+  return null;
+}
+
+/** The text split into what is written and what is still to fill, in order. */
+export function toFillParts(text: string): { text: string; fill: boolean }[] {
+  const parts: { text: string; fill: boolean }[] = [];
+  let at = 0;
+  for (const match of text.matchAll(new RegExp(FILL.source, "g"))) {
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), fill: false });
+    parts.push({ text: match[0], fill: true });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), fill: false });
+  return parts;
+}
+
+/** "Location: {location}" is the part "Location"; a line without a short "Part:" opening is all text. */
+export function splitDraftLine(line: string): { part: string | null; text: string } {
+  const match = /^([^:{}[\]\n]{2,70}):\s([\s\S]*)$/.exec(line);
+  return match ? { part: match[1].trim(), text: match[2] } : { part: null, text: line };
+}
+
+/** A part's name for a list: its "Part:" opening, or the start of the line with the hints unbracketed. */
+function partName(line: string): string {
+  const { part, text } = splitDraftLine(line);
+  if (part) return part;
+  const plain = text.replace(/\[([^\]\n]+)\]/g, "$1").replace(/_{4,}/g, "…").replace(/\s+/g, " ").trim();
+  return plain.length > 72 ? `${plain.slice(0, 71).trimEnd()}…` : plain;
+}
 
 function mark(answers: Answers, plan: Plan, id: string): string {
   const task = plan.taskById[id];
@@ -472,45 +536,111 @@ function mark(answers: Answers, plan: Plan, id: string): string {
   return `○ ${task.label} — missing`;
 }
 
+function fillToken(token: string, answers: Answers, plan: Plan): string {
+  if (token.startsWith("mark:")) return mark(answers, plan, token.slice(5));
+  const methodology = plan.methodology;
+  switch (token) {
+    case "location":
+      return formatLocation(answers["setup.location"]?.value) || "[location]";
+    case "registry":
+      return plan.registry?.label ?? "[registry]";
+    case "methodology":
+      return methodology ? [methodology.label, methodology.version].filter(Boolean).join(" ") : "[methodology]";
+    case "modules":
+      return methodology?.modules.join(", ") || "[modules]";
+    case "credits":
+      return plan.credit.many;
+    case "period":
+      return formatPeriod(answers["monitor.period"]?.value) || "[period]";
+  }
+  const source = plan.taskById[token];
+  if (!source) return "[to confirm]";
+  return formatAnswer(source, answers[token]) || "[to confirm]";
+}
+
+/** One line of the spec, filled from the answers; null for a status line of a task not on this journey. */
+function fillLine(line: string, answers: Answers, plan: Plan): string | null {
+  const marksOnly = /^\{mark:[^}]+\}$/.test(line);
+  const filled = line.replace(TOKEN, (_, token: string) => fillToken(token, answers, plan));
+  return marksOnly && !filled ? null : filled;
+}
+
 /** What Cortex drafts for a generate task: its lines in journey.yaml, filled from earlier answers. */
 export function draftFor(task: JourneyTask, answers: Answers, plan: Plan): string[] {
-  const methodology = plan.methodology;
-  const fill = (token: string): string => {
-    if (token.startsWith("mark:")) return mark(answers, plan, token.slice(5));
-    switch (token) {
-      case "location":
-        return formatLocation(answers["setup.location"]?.value) || "[location]";
-      case "registry":
-        return plan.registry?.label ?? "[registry]";
-      case "methodology":
-        return methodology ? [methodology.label, methodology.version].filter(Boolean).join(" ") : "[methodology]";
-      case "modules":
-        return methodology?.modules.join(", ") || "[modules]";
-      case "credits":
-        return plan.credit.many;
-      case "period":
-        return formatPeriod(answers["monitor.period"]?.value) || "[period]";
-    }
-    const source = plan.taskById[token];
-    if (!source) return "[to confirm]";
-    return formatAnswer(source, answers[token]) || "[to confirm]";
-  };
   return (task.draft?.lines ?? [])
-    .map((line) => {
-      const marksOnly = /^\{mark:[^}]+\}$/.test(line);
-      const filled = line.replace(/\{([a-z0-9:.\-]+)\}/gi, (_, token: string) => fill(token));
-      return marksOnly && !filled ? null : filled;
-    })
+    .map((line) => fillLine(line, answers, plan))
     .filter((line): line is string => line !== null);
 }
 
-/** A draft passes when nothing it leans on is missing. */
-function checkDraft(task: JourneyTask, answers: Answers, plan: Plan): Verdict {
+/** given: drafted from settled answers; missing: an answer it needs is not settled; write: the person writes it; fixed: set wording. */
+export type PartState = "given" | "missing" | "write" | "fixed";
+
+export interface DraftPart {
+  part: string;
+  state: PartState;
+  /** The answers it is drafted from. */
+  from: { label: string; status: TaskState["status"] }[];
+  /** What the person writes in it ("what is captured, how it moves…"). */
+  write: string[];
+  /** The part as Cortex would draft it now; empty for a line that is a task's status. */
+  preview: string;
+}
+
+/**
+ * What a generate task's document is made of, before it is drafted: every part
+ * after the title, the answers Cortex drafts it from, and what the person writes.
+ */
+export function draftOutline(task: JourneyTask, answers: Answers, plan: Plan): DraftPart[] {
+  return (task.draft?.lines ?? []).slice(1).flatMap((line) => {
+    const filled = fillLine(line, answers, plan);
+    if (filled === null) return [];
+    const ids = [...line.matchAll(TOKEN)].map(([, token]) => (token.startsWith("mark:") ? token.slice(5) : (TOKEN_TASK[token] ?? token)));
+    const from = [...new Set(ids)]
+      .filter((id) => plan.taskById[id])
+      .map((id) => ({ label: plan.taskById[id].label, status: answers[id]?.status ?? "open" }));
+    const statusOnly = /^\{mark:[^}]+\}$/.test(line);
+    const { text } = splitDraftLine(line);
+    const write = [...text.matchAll(new RegExp(FILL.source, "g"))].map(([hint]) => (hint.startsWith("[") ? hint.slice(1, -1) : "a blank to sign or date"));
+    const state: PartState = from.some((source) => source.status !== "done")
+      ? "missing"
+      : write.length > 0
+        ? "write"
+        : from.length > 0
+          ? "given"
+          : "fixed";
+    return [
+      {
+        part: statusOnly ? from[0]?.label ?? partName(filled) : partName(line.replace(TOKEN, (_, token: string) => fillToken(token, answers, plan))),
+        state,
+        from,
+        write,
+        preview: statusOnly ? "" : splitDraftLine(filled).text,
+      },
+    ];
+  });
+}
+
+function listed(names: string[]): string {
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
+
+/** A draft passes when nothing it leans on is missing and every part is written. */
+function checkDraft(task: JourneyTask, state: TaskState, answers: Answers, plan: Plan): Verdict {
   const missing = (task.draft?.needs ?? []).filter((id) => plan.taskById[id] && answers[id]?.status !== "done");
-  if (missing.length === 0) return { ok: true, note: task.tip ?? "Drafted from your answers. Read it through, then accept it." };
-  const names = missing.map((id) => plan.taskById[id].label);
+  const toFill = (state.draft ?? []).filter(hasToFill).map(partName);
+  const notes: string[] = [];
+  if (toFill.length > 0) notes.push(`Fill in what I can't know: ${listed(toFill)}.`);
+  if (missing.length > 0) {
+    const names = missing.map((id) => plan.taskById[id].label);
+    notes.push(
+      `${toFill.length > 0 ? "It also leans" : "Drafted, but it leans"} on ${names.length === 1 ? "an item" : "items"} that ${names.length === 1 ? "isn't" : "aren't"} settled: ${names.join(", ")}.`,
+    );
+  }
+  if (notes.length > 0) return { ok: false, note: notes.join(" ") };
+  const written = (task.draft?.lines ?? []).some(hasToFill);
   return {
-    ok: false,
-    note: `Drafted, but it leans on ${names.length === 1 ? "an item" : "items"} that ${names.length === 1 ? "isn't" : "aren't"} settled: ${names.join(", ")}.`,
+    ok: true,
+    note: task.tip ?? (written ? "Every part is filled in. Read it through once more before it goes out." : "Drafted from your answers. Read it through."),
   };
 }

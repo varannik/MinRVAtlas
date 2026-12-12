@@ -102,11 +102,14 @@ export function CortexWorkspace({
   back = null,
   project = null,
   practice = false,
+  add = false,
 }: {
   pin?: string | null;
   back?: string | null;
   project?: string | null;
   practice?: boolean;
+  /** Open Add to Cortex on arrival (a journey task asking for a document). */
+  add?: boolean;
 }) {
   const selected = useCortex((state) => state.selected);
   const staged = useCortex((state) => state.staged);
@@ -132,6 +135,11 @@ export function CortexWorkspace({
     if (initialPin === "core") select("core");
     else if (isCapabilityId(initialPin)) select(initialPin);
   }, [initialPin, select]);
+
+  const [initialAdd] = useState(add);
+  useEffect(() => {
+    if (initialAdd) setAdding(true);
+  }, [initialAdd, setAdding]);
 
   useEffect(
     () => () => {

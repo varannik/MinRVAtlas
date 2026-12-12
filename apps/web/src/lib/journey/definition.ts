@@ -12,6 +12,7 @@ import type {
   StepId,
   TaskInput,
   TaskKind,
+  TaskReference,
 } from "./types";
 
 /**
@@ -133,6 +134,19 @@ function draft(raw: unknown): DraftSpec | undefined {
   return { needs: list(spec.needs), lines: list(spec.lines) };
 }
 
+function reference(raw: unknown, where: string): TaskReference | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object") fail(where, `"reference" must be { pin, find, name, ask }`);
+  const spec = raw as Raw;
+  const pin = String(spec.pin) as CapabilityId;
+  if (!CAPABILITY_BY_ID[pin]) fail(where, `reference names an unknown pin "${String(spec.pin)}"`);
+  const find = list(spec.find)
+    .map((word) => word.trim().toLowerCase())
+    .filter(Boolean);
+  if (find.length === 0) fail(where, "reference needs words to find the document by");
+  return { pin, find, name: text(spec.name, where, "reference.name"), ask: text(spec.ask, where, "reference.ask") };
+}
+
 /** One task as it reads for a registry (or with no registry chosen yet). */
 export function resolveTask(def: RawTask, step: StepId, registryId: string | null): JourneyTask {
   const variant = registryId ? def.by_registry?.[registryId] : undefined;
@@ -151,6 +165,7 @@ export function resolveTask(def: RawTask, step: StepId, registryId: string | nul
     input: input(merged.input, where),
     cortex: cortex(merged.cortex, where),
     draft: draft(merged.draft),
+    reference: reference(merged.reference, where),
     blocks: merged.blocks === true,
     optional: merged.optional === true,
     tip: optionalText(merged.tip),

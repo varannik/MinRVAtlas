@@ -62,6 +62,22 @@ export interface DraftSpec {
   lines: string[];
 }
 
+/**
+ * The document in Cortex a task follows: the registry's own words on what the
+ * task's document is and must contain. Cortex looks for it on its pin; when it
+ * has none, the task asks for it to be added.
+ */
+export interface TaskReference {
+  /** The pin it belongs on (Protocols holds the registry's documents). */
+  pin: CapabilityId;
+  /** Words in its title or file name, most specific first; any one finds it. */
+  find: string[];
+  /** What to add when Cortex has none, as a sentence names it. */
+  name: string;
+  /** What Cortex is asked about it. */
+  ask: string;
+}
+
 export interface JourneyTask {
   id: string;
   step: StepId;
@@ -77,6 +93,7 @@ export interface JourneyTask {
   input: TaskInput;
   cortex: CortexHelp;
   draft?: DraftSpec;
+  reference?: TaskReference;
   /** Without it the period's credits can't be calculated or defended. */
   blocks: boolean;
   /** Doesn't hold the step back. */

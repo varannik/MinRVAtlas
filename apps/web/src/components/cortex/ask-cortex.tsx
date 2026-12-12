@@ -32,7 +32,7 @@ function newId(): string {
 }
 
 /** Answers are plain text; the one mark-up Claude still uses now and then is **bold**. */
-function Answer({ text }: { text: string }) {
+export function Answer({ text }: { text: string }) {
   const parts = text.split(/\*\*([^*\n]+)\*\*/g);
   return (
     <>

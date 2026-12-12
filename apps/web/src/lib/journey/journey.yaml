@@ -35,7 +35,14 @@
 #   optional   Doesn't hold the step back
 #   draft      For generate tasks: `needs` (tasks it leans on) and `lines`.
 #              {task.id} is that task's answer, {mark:task.id} its status,
-#              {location} {registry} {methodology} {modules} {credits} {period}
+#              {location} {registry} {methodology} {modules} {credits} {period}.
+#              "Part: text" names a part of the document; [hint] is what the
+#              person writes in. The task lists the parts before drafting and
+#              flags the draft until every [hint] is filled in.
+#   reference  The registry document in Cortex the task follows: `pin` (where
+#              it belongs, protocols for a registry's own), `find` (words in its
+#              title or file name), `name` (what to add when Cortex has none)
+#              and `ask` (what Cortex is asked about it, answered with citations)
 
 version: 2026-11-16
 
@@ -227,27 +234,37 @@ steps:
         kind: generate
         only: [puro]
         label: Project Concept Note
-        ask: Shall I draft the Project Concept Note for Initial Qualification?
+        ask: Shall I draft the Project Concept Note for Initial Qualification? This is what Puro asks it to cover.
         why: Puro reads it first and can stop the project for lack of a methodology, negligible volumes or earlier audit failures.
-        rule: CP v1.2 · Initial Qualification
+        rule: CP v1.2 4.1 · Initial Qualification
         input: { type: draft }
         cortex:
           role: draft
           uses:
+            - { id: protocols, doing: reads what Puro asks the note to cover }
             - { id: knowledge, doing: gathers your answers }
             - { id: reports, doing: drafts the concept note }
+        reference:
+          pin: protocols
+          find: [concept note, certification procedures]
+          name: "Puro's Certification Procedures or its Project Concept Note template"
+          ask: What must Puro's Project Concept Note contain for Initial Qualification? List each item it must cover, citing the rule.
+        # The items of CP v1.2 4.1: (A) entity and contacts, (B) non-technical summary with
+        # the methodology and credit estimates, (C) timeline with stakeholder engagement and
+        # PAD development, (D) earlier certification attempts, (E) the declaration.
         draft:
           needs: [setup.name, setup.location, setup.commitment, onboarding.other-schemes]
           lines:
             - "Project Concept Note — {setup.name}"
-            - "Entity: [legal name of the CO₂ Removal Supplier]"
+            - "Operator entity and contacts: [legal name of the CO₂ Removal Supplier, registered address, contact person and email]"
             - "Location: {location}"
             - "Methodology: {methodology}"
-            - "Non-technical summary: [what is captured, how it moves and where it is stored]"
-            - "Volume estimate: [CORCs a year]"
-            - "Timeline: committed {setup.commitment}; first injection [date]; audit [date]"
-            - "Earlier certification attempts: {onboarding.other-schemes}"
-            - "Declaration: the project is not certified under any other scheme."
+            - "Non-technical summary: [what is captured, how it moves and where it is stored, in plain words]"
+            - "Credit estimate: [CORCs a year, and over the crediting period]"
+            - "Implementation timeline: committed {setup.commitment}; first injection [date]; facility audit [date]"
+            - "Stakeholder engagement and PAD development: [who is consulted and when; when the Project Activity Description is written]"
+            - "Earlier certification attempts, including by a legal predecessor: {onboarding.other-schemes}"
+            - "Declaration: the activity is not certified under any other scheme."
 
       - id: onboarding.preliminary
         kind: document
@@ -260,8 +277,14 @@ steps:
         cortex:
           role: check
           uses:
+            - { id: protocols, doing: reads what the assessment covers }
             - { id: evidence, doing: files the assessment }
             - { id: verification, doing: lists the gaps it found }
+        reference:
+          pin: protocols
+          find: [preliminary assessment]
+          name: "Puro's document on the Preliminary Assessment (its framework or guidance)"
+          ask: What is Puro's Preliminary Assessment? Say what it covers, what the supplier sends for it, and in what form Puro returns the result, citing the rule.
 
       - id: onboarding.eligibility
         kind: document
@@ -436,11 +459,11 @@ steps:
           lines:
             - "Project Description (template v2.1) — {setup.name}"
             - "1. Name, location, methodology and supplier: {setup.name} · {location} · {methodology}"
-            - "2. Non-technical description (200 words at most): [to write]"
+            - "2. Non-technical description (200 words at most): [what the project does and why, for a general reader]"
             - "3. Technical description (500 words at most): [from the site descriptions]"
             - "4. Quantification with uncertainty (300 words at most): [from the LCA]"
             - "5. Reversal risk: [from the storage monitoring plan]"
-            - "6. Conformity to the methodology: [to write]"
+            - "6. Conformity to the methodology: [how the project meets each requirement of the methodology]"
             - "7. Monitoring plan: {mark:package.monitoring}"
             - "8. Baseline and additionality: {mark:package.additionality}"
             - "9. Stakeholder consultation: {mark:package.stakeholders}"
@@ -775,7 +798,7 @@ steps:
             - "{mark:package.sdg}"
             - "{mark:package.description}"
             - "Template Version Declaration: current templates"
-            - "Contact information to auditor: [to fill]"
+            - "Contact information to auditor: [name, role, email and phone of the person the auditor contacts]"
 
   - id: validation
     phase: validation

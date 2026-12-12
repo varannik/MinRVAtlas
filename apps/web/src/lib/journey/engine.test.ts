@@ -62,6 +62,42 @@ describe("drafts and accepting a flag", () => {
     assert.throws(() => applyAction(fresh(), { action: "draft", taskId: "setup.name" }, NOW), JourneyRefusal);
   });
 
+  it("drafts the concept note and flags the parts only the person can write", () => {
+    const { record, ok } = applyAction(fujairah(), { action: "draft", taskId: "onboarding.qualification" }, NOW);
+    const state = record.tasks["onboarding.qualification"];
+    assert.equal(ok, false);
+    assert.equal(state.status, "flagged");
+    assert.match(state.note ?? "", /^Fill in what I can't know: Operator entity and contacts, /);
+    assert.ok(state.draft?.some((line) => /^Location: \S/.test(line)));
+  });
+
+  it("passes the refined draft once every part is written, keeping it as written", () => {
+    const drafted = applyAction(fujairah(), { action: "draft", taskId: "onboarding.qualification" }, NOW).record;
+    const lines = (drafted.tasks["onboarding.qualification"].draft ?? []).map((line) => line.replace(/\[[^\]]+\]/g, "written"));
+    const { record, ok } = applyAction(drafted, { action: "revise", taskId: "onboarding.qualification", draft: [...lines, "  "] }, NOW);
+    assert.equal(ok, true);
+    assert.equal(record.tasks["onboarding.qualification"].status, "done");
+    assert.deepEqual(record.tasks["onboarding.qualification"].draft, lines);
+  });
+
+  it("refines only a draft Cortex made, on a document it drafts", () => {
+    const undrafted = fujairah();
+    delete undrafted.tasks["onboarding.qualification"];
+    assert.throws(() => applyAction(undrafted, { action: "revise", taskId: "onboarding.qualification", draft: ["T"] }, NOW), JourneyRefusal);
+    assert.throws(() => applyAction(fresh(), { action: "revise", taskId: "setup.name", draft: ["T"] }, NOW), JourneyRefusal);
+  });
+
+  it("reads a refined draft from a request and nothing else", () => {
+    assert.deepEqual(parseAction({ action: "revise", taskId: "a.b", draft: ["T", "Part: x"] }), {
+      action: "revise",
+      taskId: "a.b",
+      draft: ["T", "Part: x"],
+    });
+    assert.equal(parseAction({ action: "revise", taskId: "a.b", draft: [] }), null);
+    assert.equal(parseAction({ action: "revise", taskId: "a.b", draft: [1] }), null);
+    assert.equal(parseAction({ action: "revise", taskId: "a.b" }), null);
+  });
+
   it("accepts only an answer Cortex flagged", () => {
     const flagged: JourneyRecord = { ...fujairah() };
     flagged.tasks["methodology.registry"] = { ...flagged.tasks["methodology.registry"], status: "flagged", note: "Check this" };

@@ -20,7 +20,7 @@ import { approvedValues, requirementsEnv } from "@/lib/requirements/store.server
 /**
  * A project's journey, stored per project (lib/journey/storage.server.ts).
  * GET: where the project stands and every answer, and whether this user may change it.
- * POST { version, action, taskId?, value?, files? }: answer, draft, accept or advance.
+ * POST { version, action, taskId?, value?, files?, draft? }: answer, draft, revise (the refined draft), accept or advance.
  *   files: [{ name, size, key?, sha256? }]; a document Cortex reads must already be
  *   uploaded (key), and the server checks it is one this project searches.
  *   The server runs Cortex's check, so the stored status is always its verdict.

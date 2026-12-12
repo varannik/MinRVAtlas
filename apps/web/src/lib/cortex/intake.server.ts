@@ -676,18 +676,20 @@ async function searchedDocuments(
 /**
  * Every document a project's searches read: registry documents for its methodology
  * and edition, the organisation's documents and the project's own, across all pins.
+ * `passages: false` leaves them uncounted (null), for a caller that only needs the list.
  */
 export async function projectKnowledge(
   session: SessionPayload,
   env: CortexEnv,
   projectId: string,
+  options: { passages?: boolean } = {},
 ): Promise<ProjectKnowledge> {
   const project = await requireProject(session, env, projectId);
   const s3 = await projectClient(session, env, projectId);
   const gaps = new Set<string>();
   const documents = await searchedDocuments(session, env, s3, project, gaps, { labelled: true });
 
-  if (env.parsedBucket) {
+  if (env.parsedBucket && options.passages !== false) {
     const bucket = env.parsedBucket;
     await Promise.all(
       documents

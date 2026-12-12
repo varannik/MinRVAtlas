@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   Check,
   FileText,
@@ -16,6 +16,9 @@ import { CHOICE_TASKS, choiceOptions } from "@/lib/journey/steps";
 import type { CortexRole, JourneyTask, TaskKind, TaskState } from "@/lib/journey/types";
 import { laterAnswers, usePlan, useJourney } from "@/store/journey-store";
 import { FileDrop, FiledList } from "./filings";
+import { CortexReference } from "./cortex-reference";
+import { CortexSays, GHOST, INPUT, SEND } from "./cortex-says";
+import { DraftPanel } from "./draft-card";
 import { useTaskFindings } from "./floors/journey-quality";
 import { parsePeriod } from "./floors/periods";
 import { LocationPicker } from "./location-picker";
@@ -32,6 +35,8 @@ export const KIND_WORD: Record<TaskKind, string> = {
   generate: "Document",
 };
 
+export { CortexAvatar, CortexSays, INPUT, SEND } from "./cortex-says";
+
 /** Who does the work on a task, as shown in lists. */
 export const HELP_WORD: Record<CortexRole, string> = {
   none: "You fill in",
@@ -39,71 +44,8 @@ export const HELP_WORD: Record<CortexRole, string> = {
   draft: "Cortex drafts",
 };
 
-export const INPUT =
-  "h-9 w-full min-w-0 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-[13px] text-white placeholder:text-white/35 outline-none transition-[border-color,box-shadow] [color-scheme:dark] focus:border-[#A8A087] focus:shadow-[0_0_0_3px_rgba(168,160,135,0.3)] disabled:opacity-60";
-
-export const SEND =
-  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 text-[12px] font-semibold text-[#0D1802] transition-colors hover:bg-[#D9D0C3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-40";
-
-const GHOST =
-  "inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-[12px] font-semibold text-white/85 transition-colors hover:bg-white/10";
-
-/** Cortex's avatar: the moon's colours as a small sphere. */
-export function CortexAvatar({ size = 26, busy = false }: { size?: number; busy?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={`relative inline-block shrink-0 rounded-full ${busy ? "animate-pulse" : ""}`}
-      style={{
-        width: size,
-        height: size,
-        background: "radial-gradient(circle at 35% 30%, #EEE5DB 0%, #C7CEAD 30%, #8D8465 64%, #262C10 100%)",
-        boxShadow: "0 0 0 2px rgba(168,160,135,0.22), 0 0 14px rgba(178,190,139,0.5)",
-      }}
-    />
-  );
-}
-
-type Tone = "cortex" | "ok" | "warn" | "note";
-
-const TONE: Record<Tone, string> = {
-  cortex: "bg-[#6F663F]/[0.16] text-white ring-1 ring-[#A8A087]/20",
-  ok: "bg-[#8B9C44]/[0.16] text-[#DCDFCE] ring-1 ring-[#8B9C44]/30",
-  warn: "bg-[#A77618]/[0.2] text-[#EACD9C] ring-1 ring-[#A77618]/40",
-  note: "bg-white/[0.05] text-white/80 ring-1 ring-white/10",
-};
-
-export function CortexSays({ children, busy = false, tone = "cortex" }: { children: ReactNode; busy?: boolean; tone?: Tone }) {
-  return (
-    <div className="flex items-start gap-2">
-      <CortexAvatar busy={busy} />
-      <div className={`min-w-0 flex-1 rounded-2xl rounded-tl-sm px-3 py-2 text-[12.5px] leading-snug ${TONE[tone]}`}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 /** The answer as given, from the operator's side of the conversation. */
 function Given({ task, state, indent }: { task: JourneyTask; state: TaskState; indent: string }) {
-  if (task.input.type === "draft") {
-    if (!state.draft?.length) return null;
-    return (
-      <div className={`${indent} rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2.5`}>
-        <p className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-white/55 uppercase">
-          <Sparkles className="size-3" /> Draft
-        </p>
-        <ol className="grid gap-1 text-[12px] leading-snug text-white/90">
-          {state.draft.map((line, index) => (
-            <li key={index} className={index === 0 ? "font-semibold text-white" : ""}>
-              {line}
-            </li>
-          ))}
-        </ol>
-      </div>
-    );
-  }
-
   const text = formatAnswer(task, state);
   const files = state.files ?? [];
   if (!text && files.length === 0) {
@@ -241,19 +183,7 @@ function AnswerInput({ task, state, onSent }: { task: JourneyTask; state: TaskSt
 
   switch (input.type) {
     case "draft":
-      return (
-        <button
-          type="button"
-          className={`${SEND} justify-self-start`}
-          onClick={() => {
-            useJourney.getState().draft(task.id);
-            onSent();
-          }}
-        >
-          <Sparkles className="size-3.5" />
-          {state.draft ? "Draft again" : "Draft it with Cortex"}
-        </button>
-      );
+      return null; // DraftPanel
 
     case "location":
       return <LocationPicker value={state.value} submitLabel={submitLabel} onSubmit={(value) => answer({ value })} />;
@@ -368,6 +298,8 @@ export function TaskCard({
   const showInput = !locked && (state.status === "open" || editing);
   const withCortex = task.cortex.role !== "none";
   const indent = withCortex ? "ml-8" : "";
+  // A document Cortex drafts has its own panel: what it needs, the draft, the draft refined.
+  const drafted = task.input.type === "draft";
 
   const why = (
     <p className={`mt-1 text-[11.5px] ${withCortex ? "text-white/70" : "text-white/60"}`}>
@@ -403,6 +335,8 @@ export function TaskCard({
         </CortexSays>
       ) : null}
 
+      {task.reference && state.status !== "done" ? <CortexReference task={task} reference={task.reference} /> : null}
+
       {held.length ? (
         <CortexSays tone="warn">
           <span className="font-semibold">The data quality checks point here: </span>
@@ -421,12 +355,12 @@ export function TaskCard({
         <p className={`${indent} rounded-lg bg-white/[0.06] px-3 py-2 text-[12px] text-white/70`}>{lockedReason}</p>
       ) : null}
 
-      {(answered || state.status === "checking") && !editing ? <Given task={task} state={state} indent={indent} /> : null}
+      {!drafted && (answered || state.status === "checking") && !editing ? <Given task={task} state={state} indent={indent} /> : null}
 
       {state.status === "checking" ? (
         <CortexSays busy>
           <span className="inline-flex items-center gap-1.5">
-            {task.input.type === "draft" ? "Drafting from your answers" : `Checking against the ${registry?.label ?? "registry"} rules`}
+            {drafted ? "Working on the draft" : `Checking against the ${registry?.label ?? "registry"} rules`}
             <span className="inline-flex gap-0.5">
               <span className="size-1 animate-bounce rounded-full bg-white [animation-delay:-0.2s]" />
               <span className="size-1 animate-bounce rounded-full bg-white [animation-delay:-0.1s]" />
@@ -450,7 +384,9 @@ export function TaskCard({
         )
       ) : null}
 
-      {answered && !editing && !locked ? (
+      {drafted ? <DraftPanel task={task} state={state} locked={locked} indent={indent} /> : null}
+
+      {!drafted && answered && !editing && !locked ? (
         <div className={`${indent} flex flex-wrap gap-2`}>
           {state.status === "flagged" && withCortex ? (
             <button
@@ -464,12 +400,12 @@ export function TaskCard({
           ) : null}
           <button type="button" onClick={() => setEditing(true)} className={GHOST}>
             <RotateCcw className="size-3.5" />
-            {task.input.type === "draft" ? "Draft again" : task.input.type === "file" ? "Replace files" : "Change answer"}
+            {task.input.type === "file" ? "Replace files" : "Change answer"}
           </button>
         </div>
       ) : null}
 
-      {showInput ? (
+      {showInput && !drafted ? (
         <div className={`${indent} grid gap-2`}>
           <AnswerInput task={task} state={state} onSent={() => setEditing(false)} />
           {editing ? (

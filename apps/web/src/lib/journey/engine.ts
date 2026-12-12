@@ -6,7 +6,7 @@ import type { FiledFile, JourneyStep, StepId, TaskState } from "./types";
 
 /**
  * What happens to a project's journey when someone answers, asks for a draft,
- * accepts Cortex's flag or moves on. Pure: the server runs it for a stored
+ * refines it, accepts Cortex's flag or moves on. Pure: the server runs it for a stored
  * project (so the stored status is always Cortex's verdict), the browser runs
  * it for the practice scenarios.
  */
@@ -26,6 +26,8 @@ export type FileAnswer = FiledFile;
 export type JourneyAction =
   | { action: "answer"; taskId: string; value?: string; files?: FileAnswer[] }
   | { action: "draft"; taskId: string }
+  /** The draft as the person refined it: its lines, title first. */
+  | { action: "revise"; taskId: string; draft: string[] }
   | { action: "accept"; taskId: string }
   | { action: "advance" };
 
@@ -41,6 +43,7 @@ export class JourneyRefusal extends Error {}
 
 export const MAX_VALUE_CHARS = 4000;
 export const MAX_FILES = 50;
+export const MAX_DRAFT_LINES = 60;
 
 export function taskState(tasks: Record<string, TaskState | undefined>, id: string): TaskState {
   return tasks[id] ?? { status: "open" };
@@ -137,6 +140,19 @@ function draft(record: JourneyRecord, taskId: string, now: string, values?: Appr
   return settled(record, taskId, pending, now, values);
 }
 
+/** The draft as the person refined it, checked again: what is still to fill in is flagged. */
+function revise(record: JourneyRecord, taskId: string, lines: string[], now: string, values?: ApprovedValues): Outcome {
+  const task = taskOf(record.tasks, taskId);
+  if (task.input.type !== "draft") throw new JourneyRefusal("Only a document Cortex drafts can be refined.");
+  const previous = taskState(record.tasks, taskId);
+  if (!previous.draft?.length) throw new JourneyRefusal("Ask Cortex for a draft first.");
+  const draft = lines.map((line) => line.trim()).filter(Boolean);
+  if (draft.length === 0) throw new JourneyRefusal("The draft is empty.");
+  if (draft.length > MAX_DRAFT_LINES) throw new JourneyRefusal("The draft has too many parts.");
+  if (draft.some((line) => line.length > MAX_VALUE_CHARS)) throw new JourneyRefusal("A part of the draft is too long.");
+  return settled(record, taskId, { ...previous, draft }, now, values);
+}
+
 /** Keep an answer Cortex flagged: a person's call, recorded as theirs. */
 function accept(record: JourneyRecord, taskId: string, now: string): Outcome {
   const task = taskOf(record.tasks, taskId);
@@ -176,6 +192,8 @@ export function applyAction(record: JourneyRecord, action: JourneyAction, now: s
     }
     case "draft":
       return draft(record, action.taskId, now, values);
+    case "revise":
+      return revise(record, action.taskId, action.draft, now, values);
     case "accept":
       return accept(record, action.taskId, now);
     case "advance":
@@ -194,6 +212,12 @@ export function parseAction(body: unknown): JourneyAction | null {
     case "draft":
     case "accept":
       return taskId ? { action: raw.action, taskId } : null;
+    case "revise": {
+      const lines = raw.draft;
+      if (!taskId || !Array.isArray(lines) || lines.length === 0 || lines.length > MAX_DRAFT_LINES) return null;
+      if (!lines.every((line) => typeof line === "string" && line.length <= MAX_VALUE_CHARS)) return null;
+      return { action: "revise", taskId, draft: lines as string[] };
+    }
     case "answer": {
       if (!taskId) return null;
       const value = typeof raw.value === "string" ? raw.value : undefined;

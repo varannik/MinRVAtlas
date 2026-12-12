@@ -26,11 +26,13 @@ export function CortexEntry({
   back = null,
   project = null,
   practice = false,
+  add = false,
 }: {
   pin?: string | null;
   back?: string | null;
   project?: string | null;
   practice?: boolean;
+  add?: boolean;
 }) {
-  return <CortexWorkspace pin={pin} back={back} project={project} practice={practice} />;
+  return <CortexWorkspace pin={pin} back={back} project={project} practice={practice} add={add} />;
 }

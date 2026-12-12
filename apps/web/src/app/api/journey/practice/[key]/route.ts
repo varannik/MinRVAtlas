@@ -11,7 +11,7 @@ import { JourneyRefusal, parseAction } from "@/lib/journey/engine";
  * GET: { journey, version }, or { journey: null } before it is started.
  * POST { action: "start", scenario, seed?, restart? }: open it, starting it from
  *   its scenario if needed (restart: from the beginning again).
- * POST { version, action, taskId?, value?, files? }: answer, draft, accept or
+ * POST { version, action, taskId?, value?, files?, draft? }: answer, draft, revise (the refined draft), accept or
  *   advance, checked by the journey engine. 409 with the current journey when
  *   another tab saved first.
  */
