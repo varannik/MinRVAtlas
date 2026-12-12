@@ -61,13 +61,18 @@ function useSubmissionUpload(base: string, projectId: string, onDone: () => void
             const sha256 = await sha256Of(file);
             let record = known.find((entry) => entry.path === path && entry.sha256 === sha256 && entry.status === "stored");
             if (!record) {
-              const { forms } = await call<{ forms: { file: SubmissionFile; form: UploadForm }[] }>(`${base}/files`, {
+              // The server keeps one record per file: one it holds already comes back without a form.
+              const { forms } = await call<{ forms: { file: SubmissionFile; form: UploadForm | null }[] }>(`${base}/files`, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ files: [{ path, size: file.size, sha256 }] }),
               });
-              await postToStorage(forms[0].form, file, () => undefined);
-              record = (await call<{ file: SubmissionFile }>(`${base}/files/${forms[0].file.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sent: true }) })).file;
+              const [{ file: received, form }] = forms;
+              record = received;
+              if (form) {
+                await postToStorage(form, file, () => undefined);
+                record = (await call<{ file: SubmissionFile }>(`${base}/files/${received.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sent: true }) })).file;
+              }
             }
             // A copy Claude can read and cite, for the types Cortex parses.
             if (uploadType(file.name) && !record.cortexKey) {

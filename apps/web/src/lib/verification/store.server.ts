@@ -2,6 +2,7 @@ import "server-only";
 
 import { GetItemCommand, PutItemCommand, QueryCommand, type AttributeValue, type DynamoDBClient } from "@aws-sdk/client-dynamodb";
 
+import { oneRecordPerFile } from "./files";
 import type { AuditKey, EvidencePiece, Filing, IndexImport, SubmissionFile } from "./types";
 
 /**
@@ -10,7 +11,7 @@ import type { AuditKey, EvidencePiece, Filing, IndexImport, SubmissionFile } fro
  *
  *   sk INDEX                      the imported Index: methodology, file, who, counts
  *   sk PIECE#<audit>#<order>      one evidence piece
- *   sk FILE#<file id>             one file of the submission as received
+ *   sk FILE#<file id>             one file of the submission as received (its id: files.ts)
  *   sk FILING#<audit>#<piece id>  the files filed under one piece
  */
 
@@ -95,12 +96,11 @@ export async function loadVerification(dynamo: DynamoDBClient, table: string, te
     .map((item) => json<EvidencePiece>(item))
     .filter((piece): piece is EvidencePiece => Boolean(piece) && (!index || piece!.order < (index.counts[piece!.audit] ?? 0)));
   pieces.sort((a, b) => a.audit.localeCompare(b.audit) || a.order - b.order);
-  return {
-    index,
-    pieces,
-    files: fileItems.map((item) => json<SubmissionFile>(item)).filter((file): file is SubmissionFile => Boolean(file)).sort((a, b) => a.path.localeCompare(b.path)),
-    filings: filingItems.map((item) => json<Filing>(item)).filter((filing): filing is Filing => Boolean(filing)),
-  };
+  const { files, filings } = oneRecordPerFile(
+    fileItems.map((item) => json<SubmissionFile>(item)).filter((file): file is SubmissionFile => Boolean(file)).sort((a, b) => a.path.localeCompare(b.path)),
+    filingItems.map((item) => json<Filing>(item)).filter((filing): filing is Filing => Boolean(filing)),
+  );
+  return { index, pieces, files, filings };
 }
 
 /**
@@ -125,6 +125,23 @@ export async function getFile(dynamo: DynamoDBClient, table: string, tenantId: s
     new GetItemCommand({ TableName: table, Key: { pk: { S: projectKey(tenantId, projectId) }, sk: { S: `FILE#${fileId}` } }, ConsistentRead: true }),
   );
   return json<SubmissionFile>(result.Item);
+}
+
+/**
+ * Record a file as it is about to be received, unless its record is there already (the
+ * same path and content, sent before or by another send at the same moment): then that
+ * record, unchanged.
+ */
+export async function receiveFile(dynamo: DynamoDBClient, table: string, tenantId: string, projectId: string, file: SubmissionFile): Promise<{ file: SubmissionFile; created: boolean }> {
+  try {
+    await put(dynamo, table, projectKey(tenantId, projectId), `FILE#${file.id}`, file, "attribute_not_exists(sk)");
+    return { file, created: true };
+  } catch (error) {
+    if ((error as { name?: string }).name !== "ConditionalCheckFailedException") throw error;
+    const existing = await getFile(dynamo, table, tenantId, projectId, file.id);
+    if (!existing) throw error;
+    return { file: existing, created: false };
+  }
 }
 
 export async function saveFile(dynamo: DynamoDBClient, table: string, tenantId: string, projectId: string, file: SubmissionFile) {

@@ -1,17 +1,18 @@
-import { randomBytes } from "node:crypto";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import type { NextRequest } from "next/server";
 
 import { isBrowserSameOrigin } from "@/lib/auth/session";
-import { fileKey, saveFile } from "@/lib/verification/store.server";
+import { fileIdOf } from "@/lib/verification/files";
+import { fileKey, receiveFile } from "@/lib/verification/store.server";
 import { NO_STORE, canFile, failed, refuse, verificationContext } from "@/lib/verification/route.server";
-import type { SubmissionFile } from "@/lib/verification/types";
 
 /**
  * POST { files: [{ path, size, sha256 }] }: signed forms for sending up to 25 files of
  * the submission straight to the verification bucket, under the project's own prefix.
  * S3 refuses a file whose SHA-256 is not the one given. Each file is recorded as
- * pending until the browser reports it sent (files/[fileId]).
+ * pending until the browser reports it sent (files/[fileId]). A file's record id comes
+ * from its path and content, so a file received already keeps its one record: it comes
+ * back stored, without a form (form null), or with a new form while still pending.
  */
 
 export const dynamic = "force-dynamic";
@@ -69,9 +70,19 @@ export async function POST(request: NextRequest, { params }: Context) {
       wanted.map(async (raw) => {
         const path = (raw.path as string).replace(/\\/g, "/").replace(/^\/+/, "");
         const name = path.split("/").pop() ?? path;
-        const id = randomBytes(8).toString("hex");
-        const key = fileKey(session.tenantId, project.id, id, name);
-        const contentType = typeOf(name);
+        const { file, created } = await receiveFile(dynamo, env.table, session.tenantId, project.id, {
+          id: fileIdOf(path, raw.sha256 as string),
+          path,
+          name,
+          size: raw.size as number,
+          sha256: raw.sha256 as string,
+          status: "pending",
+          uploadedBy: session.email ?? session.sub,
+          uploadedAt: new Date().toISOString(),
+        });
+        if (!created && file.status === "stored") return { file, form: null };
+        const key = fileKey(session.tenantId, project.id, file.id, file.name);
+        const contentType = typeOf(file.name);
         const { url, fields } = await createPresignedPost(s3, {
           Bucket: env.bucket,
           Key: key,
@@ -82,17 +93,6 @@ export async function POST(request: NextRequest, { params }: Context) {
           ],
           Expires: FORM_SECONDS,
         });
-        const file: SubmissionFile = {
-          id,
-          path,
-          name,
-          size: raw.size as number,
-          sha256: raw.sha256 as string,
-          status: "pending",
-          uploadedBy: session.email ?? session.sub,
-          uploadedAt: new Date().toISOString(),
-        };
-        await saveFile(dynamo, env.table, session.tenantId, project.id, file);
         return { file, form: { url, fields, key } };
       }),
     );
