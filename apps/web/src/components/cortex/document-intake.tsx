@@ -903,17 +903,11 @@ function AddDocuments({ lobe, canUpload }: { lobe: Lobe; canUpload: boolean }) {
 }
 
 /**
- * The documents of a pin, from Cortex when this deployment has it: the project, the
- * way to add documents (Add to Cortex, for the whole of Cortex), and what is filed on
- * this pin, for the project or for every project.
+ * The way in from a pin: the project the page works on, and Add to Cortex, which
+ * takes documents for the whole of Cortex rather than for one pin.
  */
-export function DocumentIntake({ capability, lobe }: { capability: Capability; lobe: Lobe }) {
+export function DocumentIntake({ lobe }: { lobe: Lobe }) {
   const { reply, error, project, note, setProject } = useCortexProject();
-  const sharable = ORGANISATION_PINS.has(capability.id);
-  // Opened to show a document filed (or found) for every project: list those first.
-  const shownScope = useCortex((state) => state.shownScope);
-  const [scope, setScope] = useState<DocumentScope>(() => (sharable ? shownScope : "project"));
-
   if (!reply) {
     return (
       <p className="text-[11.5px] text-strata-700">{error ? `Cortex is unavailable (${error}).` : "Connecting to Cortex…"}</p>
@@ -923,24 +917,44 @@ export function DocumentIntake({ capability, lobe }: { capability: Capability; l
   if (why) {
     return <p className="text-[11.5px] text-strata-700">{why}</p>;
   }
-  if (!project) {
-    return (
-      <div className="grid gap-2">
-        <ProjectPicker projects={reply.projects} value="" onChange={setProject} />
+  return (
+    <div className="grid gap-2.5">
+      <ProjectPicker projects={reply.projects} value={project?.id ?? ""} onChange={setProject} />
+      {project ? (
+        <AddDocuments lobe={lobe} canUpload={reply.canUpload} />
+      ) : (
         <p className="rounded-xl border border-dashed border-strata-300/80 px-3.5 py-3 text-[12px] leading-snug text-strata-700">
           {note ?? "Choose a project to see its documents."}
         </p>
-      </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What is filed on a pin, with what Cortex made of each document and what happened
+ * to it, for the project chosen under Teach Cortex or for every project.
+ */
+export function PinDocumentList({ capability, lobe }: { capability: Capability; lobe: Lobe }) {
+  const { reply, project } = useCortexProject();
+  const sharable = ORGANISATION_PINS.has(capability.id);
+  // Opened to show a document filed (or found) for every project: list those first.
+  const shownScope = useCortex((state) => state.shownScope);
+  const [scope, setScope] = useState<DocumentScope>(() => (sharable ? shownScope : "project"));
+
+  if (!reply || !project || noProjectReason(reply, project)) {
+    return (
+      <p className="rounded-xl border border-dashed border-strata-300/80 px-3.5 py-3 text-[12px] leading-snug text-strata-700">
+        {reply ? "Choose a project under Teach Cortex to see what is filed here." : "Connecting to Cortex…"}
+      </p>
     );
   }
 
   const forOrganisation = sharable && scope === "tenant";
   return (
     <div className="grid gap-2.5">
-      <ProjectPicker projects={reply.projects} value={project.id} onChange={setProject} />
-      <AddDocuments lobe={lobe} canUpload={reply.canUpload} />
       {sharable && (
-        <div className="grid gap-1 pt-1">
+        <div className="grid gap-1">
           <span className="text-[11.5px] font-medium text-strata-700">Show what is filed for</span>
           <div role="radiogroup" aria-label="Show documents filed for" className="grid grid-cols-2 gap-1 rounded-lg bg-strata-300/45 p-0.5">
             {(

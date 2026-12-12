@@ -27,7 +27,7 @@ import {
 import { stagedFor, useCortex, type StagedItem } from "@/store/cortex-store";
 import { AskCortex } from "./ask-cortex";
 import { ProjectPicker, noProjectReason, useCortexProject } from "./cortex-projects";
-import { DocumentIntake } from "./document-intake";
+import { DocumentIntake, PinDocumentList } from "./document-intake";
 import { KnowledgeList } from "./knowledge-list";
 import { RegistryValues } from "./registry-values";
 
@@ -403,11 +403,13 @@ function Columns({ main, side }: { main: React.ReactNode; side: React.ReactNode 
   );
 }
 
+/** `aside` sits beside the title on a wide panel; a narrow one shows it in the body instead. */
 function PanelFrame({
   titleId,
   eyebrow,
   title,
   summary,
+  aside,
   onClose,
   children,
   footer,
@@ -416,6 +418,7 @@ function PanelFrame({
   eyebrow: React.ReactNode;
   title: string;
   summary: string;
+  aside?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -423,12 +426,17 @@ function PanelFrame({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-start justify-between gap-3 border-b border-strata-400/25 px-6 pt-6 pb-5 lg:px-8">
-        <div className="grid min-w-0 gap-2">
-          <div>{eyebrow}</div>
-          <h2 id={titleId} className="text-[24px] leading-tight font-semibold tracking-tight text-earth lg:text-[30px]">
-            {title}
-          </h2>
-          <p className="max-w-[72ch] text-[13.5px] leading-snug text-strata-700 lg:text-[14px]">{summary}</p>
+        <div
+          className={`grid min-w-0 flex-1 gap-4 ${aside ? "lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-8 xl:gap-10" : ""}`}
+        >
+          <div className="grid min-w-0 content-start gap-2">
+            <div>{eyebrow}</div>
+            <h2 id={titleId} className="text-[24px] leading-tight font-semibold tracking-tight text-earth lg:text-[30px]">
+              {title}
+            </h2>
+            <p className="max-w-[72ch] text-[13.5px] leading-snug text-strata-700 lg:text-[14px]">{summary}</p>
+          </div>
+          {aside && <div className="hidden min-w-0 lg:block">{aside}</div>}
         </div>
         <button
           type="button"
@@ -451,6 +459,22 @@ function PanelFrame({
   );
 }
 
+function Learns({ capability, lobe }: { capability: Capability; lobe: Lobe }) {
+  return (
+    <section className="grid gap-2" aria-label="What Cortex learns">
+      <SectionTitle>What Cortex learns</SectionTitle>
+      <ul className="grid gap-1.5">
+        {capability.learns.map((line) => (
+          <li key={line} className="grid grid-cols-[10px_minmax(0,1fr)] items-baseline gap-2 text-[13px] leading-snug text-earth">
+            <span className="size-1.5 translate-y-[-1px] rounded-full" style={{ background: lobe.ink }} />
+            {line}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function CapabilityPanel({ capability }: { capability: Capability }) {
   const titleId = useId();
   const lobe = LOBE_BY_ID[capability.lobe];
@@ -464,6 +488,11 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
       eyebrow={<LobeChip lobe={lobe} />}
       title={capability.name}
       summary={capability.summary}
+      aside={
+        <div className="rounded-2xl border border-strata-400/25 bg-white/35 px-4 py-3">
+          <Learns capability={capability} lobe={lobe} />
+        </div>
+      }
       onClose={() => select(null)}
       footer={
         <>
@@ -485,17 +514,10 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
       <Columns
         main={
           <>
-            <section className="grid gap-2.5">
-              <SectionTitle>What Cortex learns</SectionTitle>
-              <ul className="grid gap-1.5">
-                {capability.learns.map((line) => (
-                  <li key={line} className="grid grid-cols-[10px_minmax(0,1fr)] items-baseline gap-2 text-[13px] text-earth">
-                    <span className="size-1.5 translate-y-[-1px] rounded-full" style={{ background: lobe.ink }} />
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </section>
+            {/* Beside the title on a wide panel (PanelFrame's aside). */}
+            <div className="lg:hidden">
+              <Learns capability={capability} lobe={lobe} />
+            </div>
 
             <section className="grid gap-2.5">
               <div className="flex items-baseline justify-between gap-2">
@@ -512,9 +534,7 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
                   onFiles={(files) => stageFiles(capability.id, "data", files)}
                 />
               )}
-              {capability.document && (
-                <DocumentIntake capability={capability} lobe={lobe} />
-              )}
+              {capability.document && <DocumentIntake lobe={lobe} />}
               {capability.metadata && (
                 <MetadataForm
                   key={capability.id}
@@ -543,6 +563,13 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
                 {capability.document ? " Documents go in through Add to Cortex." : ""}
               </p>
             </section>
+
+            {capability.document && (
+              <section className="grid gap-2.5" aria-label={`Documents on ${capability.name}`}>
+                <SectionTitle>Documents on {capability.name}</SectionTitle>
+                <PinDocumentList capability={capability} lobe={lobe} />
+              </section>
+            )}
 
             {siblings.length > 0 && (
               <section className="grid gap-2">
