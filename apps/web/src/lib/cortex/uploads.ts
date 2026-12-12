@@ -35,6 +35,30 @@ export function canUploadAs(role: string): boolean {
   return UPLOAD_ROLES.has(role);
 }
 
+/** Organisation admins create projects in Cortex (a new project's journey offers it). */
+export function canCreateProjects(role: string): boolean {
+  return TENANT_WIDE_ROLES.has(role);
+}
+
+/**
+ * A new project's id from its name, as the tenancy table names projects
+ * ("Fujairah Peridotite Mineralisation" -> "fujairah-peridotite-mineralisation"),
+ * with -2, -3… after it when the tenant has that id already.
+ */
+export function projectIdFor(name: string, taken: ReadonlySet<string>): string {
+  const words = name
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const base = (words.length >= 2 ? words : `project-${words}`).slice(0, 36).replace(/-+$/, "");
+  for (let n = 1; ; n += 1) {
+    const id = n === 1 ? base : `${base}-${n}`;
+    if (!taken.has(id) && CORTEX_ID.test(id)) return id;
+  }
+}
+
 /**
  * Where a document is given: one project, or the whole organisation (every project
  * in the tenant searches it). Registry documents (shared/) are added by operators.
@@ -43,6 +67,13 @@ export type DocumentScope = "project" | "tenant";
 
 /** Pins whose documents can apply across projects: methods and rules, not one site's evidence. */
 export const ORGANISATION_PINS: ReadonlySet<CapabilityId> = new Set<CapabilityId>(["knowledge", "protocols", "reviewer"]);
+
+/**
+ * Where a project's uploads wait to be filed: tenants/<t>/projects/<p>/inbox/<file>.
+ * Cortex scans, reads and labels each one there, holds it out of search, and suggests
+ * where it belongs; a person files it on a pin (infra/lib/cortex/lambda/ownership.py).
+ */
+export const INBOX = "inbox";
 
 /** Organisation-wide documents reach every project, so only admins add or remove them. */
 export function canShareAcrossOrganisation(role: string): boolean {
@@ -106,6 +137,12 @@ export function documentPrefix(tenantId: string, projectId: string, pin: Capabil
   if (!CORTEX_ID.test(tenantId) || !CORTEX_ID.test(projectId)) throw new Error("Unknown tenant or project.");
   if (!DOCUMENT_PINS.has(pin)) throw new Error("This pin does not take documents.");
   return `tenants/${tenantId}/projects/${projectId}/${pin}/`;
+}
+
+/** Where a project's uploads wait to be filed. */
+export function inboxPrefix(tenantId: string, projectId: string): string {
+  if (!CORTEX_ID.test(tenantId) || !CORTEX_ID.test(projectId)) throw new Error("Unknown tenant or project.");
+  return `tenants/${tenantId}/projects/${projectId}/${INBOX}/`;
 }
 
 /** Where an organisation's document for one pin goes: tenants/<tenant>/tenant/<pin>/ (scope "tenant" in Cortex). */
@@ -258,13 +295,15 @@ export interface DocumentLabel {
   /** Title and version as Cortex compares them ("general rules", "4.4"). */
   titleKey?: string;
   versionKey?: string;
-  /** Why it is held out of search, if it is. */
-  held?: "not_mrv" | "same_as" | null;
+  /** Why it is held out of search, if it is: unplaced while it waits in the inbox to be filed. */
+  held?: "not_mrv" | "same_as" | "unplaced" | null;
   sameAs?: { key: string; title?: string; version?: string } | null;
   /** Someone kept it in Cortex although it was held. */
   released?: Decision | null;
   /** Someone kept it where it is although Cortex suggested a move. */
   placementKept?: Decision | null;
+  /** Someone filed it here out of the inbox. */
+  placed?: Decision | null;
   labelledAt: string;
 }
 
@@ -285,7 +324,7 @@ export function parseLabel(raw: unknown): DocumentLabel | null {
   const labelledAt = str(value.labelled_at);
   if (!labelledAt || typeof value.checked !== "boolean") return null;
   const kind = str(value.kind);
-  const held = value.held === "not_mrv" || value.held === "same_as" ? value.held : null;
+  const held = value.held === "not_mrv" || value.held === "same_as" || value.held === "unplaced" ? value.held : null;
   const sameAs = value.same_as && typeof value.same_as === "object" ? (value.same_as as Record<string, unknown>) : null;
   return {
     checked: value.checked,
@@ -303,6 +342,7 @@ export function parseLabel(raw: unknown): DocumentLabel | null {
     sameAs: sameAs && str(sameAs.key) ? { key: str(sameAs.key) as string, title: str(sameAs.title), version: str(sameAs.version) } : null,
     released: decision(value.released),
     placementKept: decision(value.placement_kept),
+    placed: decision(value.placed),
     labelledAt,
   };
 }
@@ -328,9 +368,11 @@ export function withLabel(
     return {
       status: "held",
       detail:
-        label.held === "not_mrv"
-          ? "Held out of search: it does not look like MRV material."
-          : "Held out of search: Cortex already has this document.",
+        label.held === "unplaced"
+          ? "Waiting to be filed. Cortex does not search it until someone files it."
+          : label.held === "not_mrv"
+            ? "Held out of search: it does not look like MRV material."
+            : "Held out of search: Cortex already has this document.",
       label,
     };
   }
@@ -358,7 +400,8 @@ export function adviceFor(
   context: { canUpload: boolean; canShare: boolean; placeOf: (key: string) => string },
 ): Advice | null {
   const label = doc.label;
-  if (doc.scope === "shared" || !label?.checked || !label.kind) return null;
+  // Waiting uploads are filed from the inbox list (filingChoices), not moved.
+  if (doc.scope === "shared" || doc.pin === INBOX || !label?.checked || !label.kind) return null;
   const canChange = context.canUpload && (doc.scope === "project" || context.canShare);
   const titled = labelTitle(label);
 
@@ -393,6 +436,58 @@ export function adviceFor(
   };
 }
 
+// ── Filing uploads ──────────────────────────────────────────────────────────
+
+/** A place an upload can be filed: one pin, for this project or every project. */
+export interface FilingPlace {
+  pin: CapabilityId;
+  scope: DocumentScope;
+}
+
+export function filingPlaceName(place: FilingPlace): string {
+  const pin = CAPABILITY_BY_ID[place.pin].name;
+  return place.scope === "tenant" ? `${pin} · every project` : `${pin} · this project`;
+}
+
+/**
+ * Where an upload waiting in the inbox can go: Cortex's suggestion first (from its
+ * label: the pin its kind belongs on, for every project when it applies to all of them
+ * and the user may give documents to every project), then every other place the user
+ * may file to. No suggestion when Cortex could not label it, or thinks it is not MRV
+ * material.
+ */
+export function filingChoices(
+  label: DocumentLabel | null | undefined,
+  context: { canShare: boolean },
+): { suggested: FilingPlace | null; others: FilingPlace[] } {
+  const places: FilingPlace[] = [];
+  for (const capability of CAPABILITIES) {
+    if (!DOCUMENT_PINS.has(capability.id)) continue;
+    places.push({ pin: capability.id, scope: "project" });
+    if (context.canShare && ORGANISATION_PINS.has(capability.id)) places.push({ pin: capability.id, scope: "tenant" });
+  }
+  let suggested: FilingPlace | null = null;
+  const pin = label?.checked && label.kind !== "not_mrv" ? label.pin : null;
+  if (pin && isCapabilityId(pin) && DOCUMENT_PINS.has(pin)) {
+    const everyProject = label?.appliesTo === "every_project" && ORGANISATION_PINS.has(pin) && context.canShare;
+    suggested = { pin, scope: everyProject ? "tenant" : "project" };
+  }
+  const same = (a: FilingPlace, b: FilingPlace | null) => Boolean(b) && a.pin === b!.pin && a.scope === b!.scope;
+  return { suggested, others: places.filter((place) => !same(place, suggested)) };
+}
+
+/** How far an upload in the inbox has got, for its row. */
+export type InboxStage = "scanning" | "admitting" | "reading" | "ready" | "unreadable" | "rejected";
+
+/** Longer than this after upload without a label: Cortex could not read the file. */
+const READ_PATIENCE_MS = 30 * 60 * 1000;
+
+export function inboxStage(doc: Pick<CortexDocument, "status" | "label" | "uploadedAt">, now: Date): InboxStage {
+  if (doc.status === "scanning" || doc.status === "admitting" || doc.status === "rejected") return doc.status;
+  if (doc.label) return "ready";
+  return now.getTime() - new Date(doc.uploadedAt).getTime() > READ_PATIENCE_MS ? "unreadable" : "reading";
+}
+
 // ── Duplicates ──────────────────────────────────────────────────────────────
 
 /** A SHA-256 digest in base64, as S3 checks it (x-amz-checksum-sha256). */
@@ -410,6 +505,7 @@ export function documentPlace(doc: Pick<KnowledgeDocument, "scope" | "pin" | "me
     return edition ? `the registry documents (${edition})` : "the registry documents";
   }
   if (doc.scope === "tenant") return pin ? `your organisation's ${pin} documents` : "your organisation's documents";
+  if (doc.pin === INBOX) return `the documents waiting to be filed in ${projectName}`;
   return pin ? `the ${pin} pin of ${projectName}` : projectName;
 }
 

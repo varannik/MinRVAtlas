@@ -9,15 +9,20 @@ import type { FeatureUse, JourneyTask } from "./types";
 
 export type { FeatureUse };
 
-/** The capability's page in Cortex, with a way back to this journey. */
 /** The journey's own link: a saved project, or a practice scenario. */
 export function journeyHref(project: string | null, scenarioId: string): string {
   return project ? `/journey?project=${encodeURIComponent(project)}` : `/journey?practice=${scenarioId}`;
 }
 
-export function cortexHref(id: CapabilityId, journey: string): string {
-  const back = encodeURIComponent(journey);
-  return `/cortex?pin=${id}&back=${back}`;
+/**
+ * The capability's page in Cortex for this journey's project (a practice journey has
+ * none, so Cortex picks none), with a way back to the journey.
+ */
+export function cortexHref(id: CapabilityId, journey: string, project: string | null): string {
+  const params = new URLSearchParams({ pin: id, back: journey });
+  if (project) params.set("project", project);
+  else params.set("practice", "1");
+  return `/cortex?${params.toString()}`;
 }
 
 export function featuresFor(task: JourneyTask): FeatureUse[] {

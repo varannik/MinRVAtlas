@@ -5,7 +5,9 @@ title, issuer and version. From the kind Cortex derives the pin it belongs on
 and whether it applies to every project; the web suggests a move when the
 document was given somewhere else. Two labels hold a document out of search
 until a person decides: not MRV material, or the same document (title and
-version) as one its searchers already have. The model proposes; a person decides.
+version) as one its searchers already have. An upload waiting in its project's
+inbox is held until a person files it where the label suggests, or elsewhere.
+The model proposes; a person decides.
 
 Pure functions only: the label Lambda (ingest_label.py) reads S3 and calls Claude
 around them.
@@ -15,6 +17,7 @@ import re
 
 import access
 import clauses
+import ownership
 
 # Each kind: the pin it belongs on, and whether it applies to every project in an
 # organisation or to one project. Pins are apps/web/src/lib/cortex/capabilities.ts.
@@ -224,22 +227,56 @@ def held_now(label):
     return bool(label.get("held")) and not label.get("released")
 
 
-def hold(label, place, neighbours):
-    """(held, same_as): why Cortex holds the document out of search, or (None, None).
-
-    Registry documents are never held: operators add them. An unlabelled document
-    is never held either: labelling never stands between a document and search.
-    """
-    if place["scope"] == "shared" or not label.get("checked"):
-        return None, None
-    if label["kind"] == "not_mrv":
-        return "not_mrv", None
+def same_as_any(label, place, neighbours):
+    """The first searched neighbour this document repeats (its title and version), or None."""
     for other in neighbours:
         if other.get("key") == place["key"] or held_now(other):
             continue
         if same_document(label, other):
-            return "same_as", {"key": other["key"], "title": other.get("title"), "version": other.get("version")}
-    return None, None
+            return {"key": other["key"], "title": other.get("title"), "version": other.get("version")}
+    return None
+
+
+def hold(label, place, neighbours):
+    """(held, same_as): why Cortex holds the document out of search, or (None, None).
+
+    An upload waiting in its project's inbox is always held ("unplaced"), labelled or
+    not, until a person files it; same_as then warns that it repeats one already
+    searched. Registry documents are never held: operators add them. An unlabelled
+    document on a pin is never held either: labelling never stands between a filed
+    document and search.
+    """
+    checked = label.get("checked")
+    if place["scope"] == "project" and place.get("pin") == ownership.INBOX:
+        return "unplaced", same_as_any(label, place, neighbours) if checked else None
+    if place["scope"] == "shared" or not checked:
+        return None, None
+    if label["kind"] == "not_mrv":
+        return "not_mrv", None
+    same_as = same_as_any(label, place, neighbours)
+    return ("same_as", same_as) if same_as else (None, None)
+
+
+def placed(inbox_label, document, from_key, by, now):
+    """The label of an upload a person filed out of the inbox, at its new place.
+
+    What Claude made of it stays (kind, title, suggested pin); it is no longer held,
+    and the person's choice of place stands as a decision, so no move is suggested
+    while Claude suggests what it suggested before (see record)."""
+    decision = {"by": by, "at": now}
+    label = {k: v for k, v in (inbox_label or {"checked": False}).items() if k not in ("held", "same_as", "released")}
+    return {
+        **label,
+        "key": document["key"],
+        "doc_id": document["doc_id"],
+        # After the filed copy was admitted, or the web takes it for an earlier file's label.
+        "labelled_at": now,
+        "held": None,
+        "same_as": None,
+        "released": None,
+        "placement_kept": decision,
+        "placed": {**decision, "from": from_key},
+    }
 
 
 def record(document, place, label, previous, neighbours, model, now):

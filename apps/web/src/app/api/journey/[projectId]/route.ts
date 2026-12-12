@@ -9,9 +9,11 @@ import {
   describeFailure,
   projectDynamo,
   requireProject,
+  syncProjectScope,
 } from "@/lib/cortex/intake.server";
 import { canUploadAs } from "@/lib/cortex/uploads";
 import { JourneyRefusal, applyAction, parseAction } from "@/lib/journey/engine";
+import { CHOICE_TASKS, cortexScopeOf } from "@/lib/journey/steps";
 import { JourneyConflict, loadJourney, saveJourney } from "@/lib/journey/storage.server";
 import { approvedValues, requirementsEnv } from "@/lib/requirements/store.server";
 
@@ -110,6 +112,12 @@ export async function POST(request: NextRequest, { params }: Context) {
       outcome,
       now,
     });
+    // Cortex follows the registry and methodology answered in step 2 (search, registry values).
+    if (action.action === "answer" && (CHOICE_TASKS as readonly string[]).includes(action.taskId)) {
+      await syncProjectScope(session, env, project, cortexScopeOf(journey.tasks)).catch((error: unknown) => {
+        console.error("cortex project scope", (error as Error)?.name);
+      });
+    }
     return Response.json({ journey, taskId: outcome.taskId, ok: outcome.ok }, { headers: NO_STORE });
   } catch (error) {
     if (error instanceof JourneyConflict) {

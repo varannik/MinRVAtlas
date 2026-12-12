@@ -12,6 +12,7 @@ import {
   capabilitiesIn,
   isCapabilityId,
 } from "@/lib/cortex/capabilities";
+import { CORTEX_ID } from "@/lib/cortex/uploads";
 import { stagedFor, useCortex } from "@/store/cortex-store";
 import { AppSwitcher } from "../nav/app-switcher";
 import { CapabilityPanel, CorePanel } from "./capability-panel";
@@ -89,11 +90,28 @@ function CapabilityRail({ hidden }: { hidden: boolean }) {
   );
 }
 
-export function CortexWorkspace({ pin = null, back = null }: { pin?: string | null; back?: string | null }) {
+export function CortexWorkspace({
+  pin = null,
+  back = null,
+  project = null,
+  practice = false,
+}: {
+  pin?: string | null;
+  back?: string | null;
+  project?: string | null;
+  practice?: boolean;
+}) {
   const selected = useCortex((state) => state.selected);
   const staged = useCortex((state) => state.staged);
   const select = useCortex((state) => state.select);
   const hover = useCortex((state) => state.hover);
+  const openedFrom = useCortex((state) => state.openedFrom);
+  // Opened from a journey: its project is the one every pin works on, until another is picked.
+  const [initialProject] = useState(() => (project && CORTEX_ID.test(project) ? project : null));
+  const [initialPractice] = useState(practice);
+  useEffect(() => {
+    if (initialProject || initialPractice) openedFrom(initialProject, initialPractice);
+  }, [initialProject, initialPractice, openedFrom]);
   const reduce = useReducedMotion();
   // ?pin= (passed in by the page) lands on a capability once. The URL is not kept
   // in sync: rewriting it makes the App Router remount the page and drop the selection.

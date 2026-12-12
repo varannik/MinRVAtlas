@@ -6,6 +6,7 @@ import {
   currentSession,
   decideOnDocument,
   describeFailure,
+  fileDocument,
   listDocuments,
   moveDocument,
   removeDocument,
@@ -18,7 +19,8 @@ import { isDocumentScope, type DocumentScope } from "@/lib/cortex/uploads";
  * &scope=tenant works on the organisation's documents for that pin instead.
  * PATCH { project, pin, name, scope, action }: decide on Cortex's label, or move the document:
  *   "keep" searches a held document, "stay" keeps it where it is despite a suggested move,
- *   "move" (with toPin, toScope) moves it.
+ *   "move" (with toPin, toScope) moves it,
+ *   "file" (pin "inbox", with toPin, toScope) files an upload waiting in the inbox there.
  */
 
 export const dynamic = "force-dynamic";
@@ -100,6 +102,14 @@ export async function PATCH(request: NextRequest) {
       const decided = await decideOnDocument(session, env, { ...document, action: body.action });
       return Response.json({ deciding: decided.key }, { status: 202, headers: NO_STORE });
     }
+    if (body.action === "file") {
+      const toScope = body.toScope ?? "project";
+      if (!isDocumentScope(toScope)) {
+        return Response.json({ error: "toScope is project or tenant." }, { status: 400, headers: NO_STORE });
+      }
+      const filed = await fileDocument(session, env, { projectId: document.projectId, name: document.name, toPin: text(body.toPin), toScope });
+      return Response.json({ filing: filed.key, to: filed.toKey }, { status: 202, headers: NO_STORE });
+    }
     if (body.action === "move") {
       const toScope = body.toScope ?? scope;
       if (!isDocumentScope(toScope)) {
@@ -108,7 +118,7 @@ export async function PATCH(request: NextRequest) {
       const moved = await moveDocument(session, env, { ...document, toPin: text(body.toPin), toScope });
       return Response.json({ moving: moved.key, to: moved.toKey }, { status: 202, headers: NO_STORE });
     }
-    return Response.json({ error: "action is keep, stay or move." }, { status: 400, headers: NO_STORE });
+    return Response.json({ error: "action is keep, stay, move or file." }, { status: 400, headers: NO_STORE });
   } catch (error) {
     const failure = describeFailure(error);
     if (failure.status >= 500) console.error("cortex document decision", (error as Error)?.name);

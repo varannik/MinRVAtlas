@@ -104,6 +104,22 @@ export function chosen(tasks: Record<string, TaskState | undefined>): {
   return { category, registryId, methodologyId };
 }
 
+/**
+ * The registry, methodology and edition Cortex should hold for a project, from its
+ * answers in step 2 (Cortex's names: journey.yaml `cortex`). Each is absent until
+ * chosen; Cortex then searches every registry document under that registry.
+ */
+export function cortexScopeOf(tasks: Record<string, TaskState | undefined>): {
+  registry?: string;
+  methodology?: string;
+  edition?: string;
+} {
+  const { registryId, methodologyId } = chosen(tasks);
+  if (!registryId) return {};
+  const names = methodologyId ? METHODOLOGY_BY_ID[methodologyId]?.cortex : undefined;
+  return names ? { registry: registryId, ...names } : { registry: registryId };
+}
+
 export function planOf(tasks: Record<string, TaskState | undefined>): Plan {
   const { registryId, methodologyId } = chosen(tasks);
   return planFor(registryId, methodologyId);

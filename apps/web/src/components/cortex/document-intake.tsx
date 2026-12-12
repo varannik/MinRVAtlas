@@ -1,36 +1,40 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CircleAlert, CircleCheck, CirclePause, FileText, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
+import { CircleAlert, CircleCheck, CirclePause, FileText, FolderInput, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
 
 import type { Capability, Lobe } from "@/lib/cortex/capabilities";
 import {
+  INBOX,
+  KIND_PHRASE,
   adviceFor,
+  filingChoices,
+  filingPlaceName,
+  inboxStage,
   isSettled,
   labelTitle,
   placeOfKey,
-  safeFileName,
-  sameDocument,
   uploadProblem,
   ORGANISATION_PINS,
   type CortexDocument,
   type DocumentScope,
   type DocumentStatus,
+  type FilingPlace,
 } from "@/lib/cortex/uploads";
 import { postToStorage, sha256Of, type UploadForm } from "@/lib/cortex/upload-client";
 import { useCortex } from "@/store/cortex-store";
-import { ProjectPicker, noProjectReason, readJson, useCortexProjects } from "./cortex-projects";
+import { ProjectPicker, noProjectReason, readJson, useCortexProject, type CortexProjectOption } from "./cortex-projects";
 import { DocumentAdvice, useDocumentActions } from "./document-advice";
 
 /**
- * Documents on a Cortex pin go to the knowledge pipeline for one project:
- * the server signs an upload form with a session scoped to that project, the
- * browser posts the file to S3, and the list below follows it through the
- * malware scan and admission. A file with the name of one already there
- * replaces it (after a confirmation); a document can be removed from Cortex.
- * Once admitted, Cortex labels it, and may hold it out of search or suggest
- * another pin (document-advice.tsx).
- * Anything Cortex cannot read yet stays staged in this browser, as before.
+ * Documents for Cortex, for one project. Every upload goes to the project's inbox
+ * first, whichever pin it is dropped on: the server signs an upload form with a
+ * session scoped to that project, the browser posts the file to S3, and the list
+ * follows it through the malware scan, admission and Cortex's reading. Cortex labels
+ * it and suggests where it belongs (which pin, this project or every project); it is
+ * not searched until a person files it there, or somewhere else. Below, the pin's own
+ * documents, which can be removed, and moved when Cortex suggests another place
+ * (document-advice.tsx). Anything Cortex cannot read yet stays staged in this browser.
  */
 
 interface InFlight {
@@ -42,15 +46,8 @@ interface InFlight {
   error?: string;
 }
 
-/** A dropped file that would replace a document already in Cortex, waiting for a yes. */
-interface Replacement {
-  id: string;
-  file: File;
-  existing: CortexDocument;
-}
-
 const BUTTON =
-  "h-7 rounded-md px-2.5 text-[11.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-olivine-500";
+  "h-7 rounded-md px-2.5 text-[11.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-olivine-500 disabled:opacity-50";
 
 const TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const POLL_MS = 8000;
@@ -82,6 +79,15 @@ export function StatusChip({ status }: { status: DocumentStatus }) {
     <span className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold ${tone}`}>
       <Icon className={`size-3.5 ${status === "scanning" ? "animate-spin" : ""}`} aria-hidden />
       {label}
+    </span>
+  );
+}
+
+function Chip({ tone, Icon, spin = false, children }: { tone: string; Icon: typeof CircleCheck; spin?: boolean; children: React.ReactNode }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold ${tone}`}>
+      <Icon className={`size-3.5 ${spin ? "animate-spin" : ""}`} aria-hidden />
+      {children}
     </span>
   );
 }
@@ -118,51 +124,259 @@ function Row({
   );
 }
 
-// ── Intake ──────────────────────────────────────────────────────────────────
+function RemoveButton({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Remove ${name} from Cortex`}
+      className="grid size-7 place-items-center rounded-md text-strata-700 transition-colors hover:bg-white/80 hover:text-earth focus-visible:outline-2 focus-visible:outline-olivine-500"
+    >
+      <Trash2 className="size-3.5" />
+    </button>
+  );
+}
+
+function ConfirmRemove({ name, owner, onRemove, onKeep }: { name: string; owner: string; onRemove: () => void; onKeep: () => void }) {
+  return (
+    <div className="grid gap-2 border-t border-strata-300/80 pt-2" role="alertdialog">
+      <p className="text-[11.5px] leading-snug text-earth">
+        Remove {name} from Cortex for {owner}? It goes within a few minutes. The original is kept as a deleted version for
+        audit.
+      </p>
+      <div className="flex gap-1.5">
+        <button type="button" onClick={onRemove} className={`${BUTTON} bg-signal-rose text-white hover:bg-signal-rose/85`}>
+          Remove
+        </button>
+        <button type="button" onClick={onKeep} className={`${BUTTON} border border-strata-300/80 text-earth hover:bg-white/80`}>
+          Keep
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Removing documents from one list: which are going, and why one did not. */
+function useRemovals(projectId: string, onSent: () => void) {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  // Document key -> "" while its removal runs, or why it failed.
+  const [removing, setRemoving] = useState<Record<string, string>>({});
+  const remove = async (doc: CortexDocument, request: { pin: string; scope: DocumentScope }) => {
+    setConfirm(null);
+    setRemoving((current) => ({ ...current, [doc.key]: "" }));
+    try {
+      const query = new URLSearchParams({ project: projectId, pin: request.pin, name: doc.name, scope: request.scope });
+      await readJson(await fetch(`/api/cortex/documents?${query}`, { method: "DELETE" }));
+      onSent();
+    } catch (failure) {
+      setRemoving((current) => ({ ...current, [doc.key]: (failure as Error).message }));
+    }
+  };
+  /** A fresh upload of a name removed earlier starts clean. */
+  const forget = (key: string) =>
+    setRemoving((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  return { confirm, setConfirm, removing, remove, forget };
+}
+
+// ── The inbox: uploads waiting to be filed ──────────────────────────────────
+
+/** Where Cortex suggests an upload goes, and why, in words. */
+function suggestionText(doc: CortexDocument, suggested: FilingPlace | null, projectName: string): string {
+  const label = doc.label;
+  if (!label?.checked || !label.kind) return "Cortex could not tell what this is. Choose where it goes.";
+  const titled = labelTitle(label);
+  const what = `Looks like ${KIND_PHRASE[label.kind]}${titled ? `: ${titled}` : ""}.`;
+  const why = label.reason ? ` ${label.reason.replace(/\.?$/, ".")}` : "";
+  if (label.kind === "not_mrv") {
+    return `${what}${why} File it only if Cortex should read it.`;
+  }
+  const copy = label.sameAs
+    ? ` Cortex already has it in ${placeOfKey(label.sameAs.key, projectName)}; filing it too would cite the same rules twice.`
+    : "";
+  return `${what}${why}${copy}${suggested ? ` Suggested: ${filingPlaceName(suggested)}.` : ""}`;
+}
+
+function InboxRow({
+  doc,
+  lobe,
+  projectName,
+  canUpload,
+  canRemove,
+  canShare,
+  filing,
+  removal,
+  confirming,
+  onFile,
+  onAskRemove,
+  onRemove,
+  onKeep,
+}: {
+  doc: CortexDocument;
+  lobe: Lobe;
+  projectName: string;
+  canUpload: boolean;
+  canRemove: boolean;
+  canShare: boolean;
+  filing?: { to: FilingPlace; error?: string };
+  removal?: string;
+  confirming: boolean;
+  onFile: (to: FilingPlace) => void;
+  onAskRemove: () => void;
+  onRemove: () => void;
+  onKeep: () => void;
+}) {
+  const stage = inboxStage(doc, new Date());
+  const { suggested, others } = filingChoices(doc.label, { canShare });
+  const busy = (filing && !filing.error) || removal === "";
+  const removable = canRemove && isSettled(doc.status) && removal === undefined && !busy;
+  const meta =
+    removal ||
+    [formatBytes(doc.size), TIME.format(new Date(doc.uploadedAt)), stage === "reading" ? "Cortex is reading it to suggest where it goes" : null]
+      .filter(Boolean)
+      .join(" · ");
+
+  const chip =
+    removal === "" ? (
+      <Chip tone="text-signal-sky" Icon={LoaderCircle} spin>
+        Removing
+      </Chip>
+    ) : filing && !filing.error ? (
+      <Chip tone="text-signal-sky" Icon={LoaderCircle} spin>
+        Filing
+      </Chip>
+    ) : stage === "ready" ? (
+      <Chip tone="text-serpentine-700" Icon={FolderInput}>
+        Ready to file
+      </Chip>
+    ) : stage === "reading" ? (
+      <Chip tone="text-signal-sky" Icon={LoaderCircle} spin>
+        Reading
+      </Chip>
+    ) : stage === "unreadable" ? (
+      <Chip tone="text-signal-rose" Icon={CircleAlert}>
+        Not readable
+      </Chip>
+    ) : (
+      <StatusChip status={doc.status} />
+    );
+
+  return (
+    <Row
+      lobe={lobe}
+      name={doc.name}
+      meta={removal ? `Not removed: ${removal}` : meta}
+      aside={
+        <span className="flex items-center gap-1.5">
+          {chip}
+          {removable && <RemoveButton name={doc.name} onClick={onAskRemove} />}
+        </span>
+      }
+    >
+      {stage === "ready" && !busy && removal === undefined && (
+        <div className="grid gap-2 rounded-md bg-serpentine-50 px-2.5 py-2 text-[11.5px] leading-snug text-serpentine-800" role="note">
+          <p className="flex items-start gap-1.5">
+            <FolderInput className="mt-px size-3.5 shrink-0" aria-hidden />
+            <span>{suggestionText(doc, suggested, projectName)}</span>
+          </p>
+          {canUpload ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {suggested && (
+                <button type="button" onClick={() => onFile(suggested)} className={`${BUTTON} bg-olivine-800 text-white hover:bg-olivine-900`}>
+                  File in {filingPlaceName(suggested)}
+                </button>
+              )}
+              <label className="sr-only" htmlFor={`file-${doc.key}`}>
+                {suggested ? "File somewhere else" : "Choose where it goes"}
+              </label>
+              <select
+                id={`file-${doc.key}`}
+                value=""
+                onChange={(event) => {
+                  const [pin, scope] = event.target.value.split("|");
+                  const to = others.find((place) => place.pin === pin && place.scope === scope);
+                  if (to) onFile(to);
+                }}
+                className={`${BUTTON} border border-current/25 bg-white/60 pr-6 text-serpentine-800 hover:bg-white/80`}
+              >
+                <option value="" disabled>
+                  {suggested ? "Somewhere else…" : "File in…"}
+                </option>
+                {others.map((place) => (
+                  <option key={`${place.pin}|${place.scope}`} value={`${place.pin}|${place.scope}`}>
+                    {filingPlaceName(place)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <p className="opacity-80">Someone who can add to this project files it.</p>
+          )}
+        </div>
+      )}
+      {stage === "unreadable" && removal === undefined && (
+        <p className="rounded-md bg-ochre-tint px-2.5 py-2 text-[11.5px] leading-snug text-ochre-ink">
+          Cortex could not read any text in it, so it cannot be filed. Remove it, and give a PDF or Word file with text.
+        </p>
+      )}
+      {stage === "rejected" && removal === undefined && <p className="text-[11.5px] leading-snug text-signal-rose">{doc.detail}</p>}
+      {filing && !filing.error && (
+        <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-strata-700" role="status">
+          <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+          Filing it in {filingPlaceName(filing.to)}. It is searched from there in a few minutes.
+        </p>
+      )}
+      {filing?.error && (
+        <p className="text-[11.5px] text-signal-rose" role="alert">
+          Not filed: {filing.error}
+        </p>
+      )}
+      {confirming && <ConfirmRemove name={doc.name} owner={projectName} onRemove={onRemove} onKeep={onKeep} />}
+    </Row>
+  );
+}
 
 /**
- * Documents already given for one pin, refreshed while any is still moving: the
- * project's own, or (scope "tenant") the organisation's, which every project searches.
+ * The dropzone and the project's uploads waiting to be filed. Shown on every document
+ * pin: the inbox is the project's, not the pin's.
  */
-function ProjectDocuments({
+function DocumentInbox({
   capability,
   lobe,
-  projectId,
-  projectName,
-  owner,
-  scope,
+  project,
   canUpload,
   canRemove,
   canShare,
   renderDropzone,
+  onFiled,
 }: {
   capability: Capability;
   lobe: Lobe;
-  projectId: string;
-  projectName: string;
-  /** Whose documents these are, for the copy: the project's name or "your organisation". */
-  owner: string;
-  scope: DocumentScope;
+  project: CortexProjectOption;
   canUpload: boolean;
   canRemove: boolean;
-  /** May give documents to every project (moves there need it too). */
   canShare: boolean;
   renderDropzone: (onFiles: (files: File[]) => void) => React.ReactNode;
+  /** A filing finished: the pin lists below may have a new document. */
+  onFiled: () => void;
 }) {
   const stageFiles = useCortex((state) => state.stageFiles);
   const [documents, setDocuments] = useState<CortexDocument[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [uploads, setUploads] = useState<InFlight[]>([]);
   const [kept, setKept] = useState<string[]>([]);
-  const [replacements, setReplacements] = useState<Replacement[]>([]);
-  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  // Document name -> "" while its removal runs, or why it failed.
-  const [removing, setRemoving] = useState<Record<string, string>>({});
+  const [filing, setFiling] = useState<Record<string, { to: FilingPlace; error?: string }>>({});
   const [refresh, setRefresh] = useState(0);
+  const again = () => setRefresh((value) => value + 1);
+  const { confirm, setConfirm, removing, remove, forget } = useRemovals(project.id, again);
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = new URLSearchParams({ project: projectId, pin: capability.id, scope });
+    const query = new URLSearchParams({ project: project.id, pin: INBOX, scope: "project" });
     fetch(`/api/cortex/documents?${query}`, { signal: controller.signal })
       .then((response) => readJson<{ documents: CortexDocument[] }>(response))
       .then((body) => {
@@ -173,13 +387,26 @@ function ProjectDocuments({
         if (!controller.signal.aborted) setListError(failure.message);
       });
     return () => controller.abort();
-  }, [capability.id, projectId, scope, refresh]);
+  }, [project.id, refresh]);
 
-  const { acting, act, pending } = useDocumentActions(documents, () => setRefresh((value) => value + 1));
+  // A filing is done when its document has left the inbox.
+  useEffect(() => {
+    if (!documents) return;
+    const here = new Set(documents.map((doc) => doc.key));
+    const finished = Object.entries(filing).filter(([key, entry]) => !entry.error && !here.has(key));
+    if (finished.length === 0) return;
+    setFiling((current) => Object.fromEntries(Object.entries(current).filter(([key]) => here.has(key) || current[key].error)));
+    onFiled();
+  }, [documents, filing, onFiled]);
+
+  const now = new Date();
   const moving =
-    pending ||
     uploads.some((upload) => !upload.error) ||
-    (documents ?? []).some((doc) => !isSettled(doc.status) || removing[doc.name] === "");
+    Object.values(filing).some((entry) => !entry.error) ||
+    (documents ?? []).some((doc) => {
+      const stage = inboxStage(doc, now);
+      return stage === "scanning" || stage === "admitting" || stage === "reading" || removing[doc.key] === "";
+    });
   useEffect(() => {
     if (!moving) return;
     const timer = window.setTimeout(() => setRefresh((value) => value + 1), POLL_MS);
@@ -191,12 +418,6 @@ function ProjectDocuments({
 
   const send = async (file: File) => {
     const id = newId();
-    const name = safeFileName(file.name);
-    setRemoving((current) => {
-      const next = { ...current };
-      delete next[name]; // a fresh upload of a removed name starts clean
-      return next;
-    });
     setUploads((current) => [...current, { id, name: file.name, progress: 0, checking: true }]);
     try {
       const sha256 = await sha256Of(file);
@@ -204,13 +425,14 @@ function ProjectDocuments({
         await fetch("/api/cortex/uploads", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ projectId, pin: capability.id, fileName: file.name, size: file.size, sha256, scope }),
+          body: JSON.stringify({ projectId: project.id, pin: INBOX, fileName: file.name, size: file.size, sha256, scope: "project" }),
         }),
       );
+      forget(form.key);
       progress(id, { checking: false });
       await postToStorage(form, file, (fraction) => progress(id, { progress: fraction }));
       setUploads((current) => current.filter((upload) => upload.id !== id));
-      setRefresh((value) => value + 1);
+      again();
     } catch (failure) {
       progress(id, { error: (failure as Error).message });
     }
@@ -221,77 +443,40 @@ function ProjectDocuments({
     const others = files.filter((file) => !readable.includes(file));
     setKept(others.map((file) => `${file.name} (${canUpload ? uploadProblem(file) : "your role can read Cortex but not add to it"})`));
     if (others.length > 0) stageFiles(capability.id, "document", others);
-    const clashes: Replacement[] = [];
-    for (const file of readable) {
-      const existing = sameDocument(file.name, documents ?? []);
-      if (existing) clashes.push({ id: newId(), file, existing });
-      else void send(file);
-    }
-    if (clashes.length > 0) setReplacements((current) => [...current, ...clashes]);
+    for (const file of readable) void send(file);
   };
 
-  const settle = (id: string, replace: boolean) => {
-    const choice = replacements.find((item) => item.id === id);
-    setReplacements((current) => current.filter((item) => item.id !== id));
-    if (replace && choice) void send(choice.file);
-  };
-
-  const remove = async (doc: CortexDocument) => {
-    setConfirmRemove(null);
-    setRemoving((current) => ({ ...current, [doc.name]: "" }));
+  const file = async (doc: CortexDocument, to: FilingPlace) => {
+    setFiling((current) => ({ ...current, [doc.key]: { to } }));
     try {
-      const query = new URLSearchParams({ project: projectId, pin: capability.id, name: doc.name, scope });
-      await readJson(await fetch(`/api/cortex/documents?${query}`, { method: "DELETE" }));
-      setRefresh((value) => value + 1);
+      await readJson(
+        await fetch("/api/cortex/documents", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ project: project.id, pin: INBOX, name: doc.name, scope: "project", action: "file", toPin: to.pin, toScope: to.scope }),
+        }),
+      );
+      again();
     } catch (failure) {
-      setRemoving((current) => ({ ...current, [doc.name]: (failure as Error).message }));
+      setFiling((current) => ({ ...current, [doc.key]: { to, error: (failure as Error).message } }));
     }
   };
 
+  const waiting = documents ?? [];
   return (
     <div className="grid gap-2">
-      {scope === "tenant" && !canUpload ? (
-        <p className="rounded-xl border border-dashed border-strata-300/80 px-3.5 py-3 text-[12px] leading-snug text-strata-700">
-          Documents here are searched by every project in your organisation. Only organisation admins add or remove
-          them.
-        </p>
-      ) : (
-        renderDropzone(take)
-      )}
+      {renderDropzone(take)}
       {kept.length > 0 && (
         <p className="text-[11.5px] leading-snug text-strata-700" role="status">
           Kept in this browser, not sent: {kept.join("; ")}.
         </p>
       )}
-      {replacements.map(({ id, file, existing }) => {
-        const busy = !isSettled(existing.status);
-        return (
-          <div key={id} className="grid gap-2 rounded-xl border border-strata-300/80 bg-white/75 px-3 py-2.5" role="alertdialog">
-            <p className="text-[12px] leading-snug text-earth">
-              <span className="font-semibold">{existing.name}</span> is already in Cortex for {owner} (
-              {STATUS[existing.status].label.toLowerCase()}, {TIME.format(new Date(existing.uploadedAt))}).{" "}
-              {busy
-                ? "It is still being processed; drop the file again once that has finished."
-                : `Replace it with ${file.name}? Search keeps using the old one until the new file is indexed.`}
-            </p>
-            <div className="flex gap-1.5">
-              {!busy && (
-                <button type="button" onClick={() => settle(id, true)} className={`${BUTTON} bg-olivine-800 text-white hover:bg-olivine-900`}>
-                  Replace
-                </button>
-              )}
-              <button type="button" onClick={() => settle(id, false)} className={`${BUTTON} border border-strata-300/80 text-earth hover:bg-white/80`}>
-                {busy ? "OK" : "Cancel"}
-              </button>
-            </div>
-          </div>
-        );
-      })}
-
-      <div className="flex items-baseline justify-between gap-2 pt-1">
-        <span className="text-[11.5px] font-semibold text-earth">In Cortex for {owner}</span>
-        {moving && <span className="text-[11px] text-strata-700">Updating…</span>}
-      </div>
+      {(waiting.length > 0 || uploads.length > 0 || listError) && (
+        <div className="flex items-baseline justify-between gap-2 pt-1">
+          <span className="text-[11.5px] font-semibold text-earth">Waiting to be filed in {project.name}</span>
+          <span className="text-[11px] text-strata-700">Not searched until filed</span>
+        </div>
+      )}
       {listError && (
         <p className="text-[11.5px] text-signal-rose" role="alert">
           {listError}
@@ -332,8 +517,106 @@ function ProjectDocuments({
             )}
           </Row>
         ))}
+        {waiting.map((doc) => (
+          <InboxRow
+            key={doc.key}
+            doc={doc}
+            lobe={lobe}
+            projectName={project.name}
+            canUpload={canUpload}
+            canRemove={canRemove}
+            canShare={canShare}
+            filing={filing[doc.key]}
+            removal={removing[doc.key]}
+            confirming={confirm === doc.key}
+            onFile={(to) => void file(doc, to)}
+            onAskRemove={() => setConfirm(doc.key)}
+            onRemove={() => void remove(doc, { pin: INBOX, scope: "project" })}
+            onKeep={() => setConfirm(null)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ── What is filed on this pin ───────────────────────────────────────────────
+
+/**
+ * Documents filed on one pin, refreshed while any is still moving: the project's own,
+ * or (scope "tenant") the organisation's, which every project searches.
+ */
+function PinDocuments({
+  capability,
+  lobe,
+  projectId,
+  projectName,
+  owner,
+  scope,
+  canRemove,
+  canUpload,
+  canShare,
+  refreshKey,
+}: {
+  capability: Capability;
+  lobe: Lobe;
+  projectId: string;
+  projectName: string;
+  /** Whose documents these are, for the copy: the project's name or "your organisation". */
+  owner: string;
+  scope: DocumentScope;
+  canRemove: boolean;
+  canUpload: boolean;
+  /** May give documents to every project (moves there need it too). */
+  canShare: boolean;
+  /** Bumped when a filing out of the inbox finished. */
+  refreshKey: number;
+}) {
+  const [documents, setDocuments] = useState<CortexDocument[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const again = () => setRefresh((value) => value + 1);
+  const { confirm, setConfirm, removing, remove } = useRemovals(projectId, again);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ project: projectId, pin: capability.id, scope });
+    fetch(`/api/cortex/documents?${query}`, { signal: controller.signal })
+      .then((response) => readJson<{ documents: CortexDocument[] }>(response))
+      .then((body) => {
+        setDocuments(body.documents);
+        setListError(null);
+      })
+      .catch((failure: Error) => {
+        if (!controller.signal.aborted) setListError(failure.message);
+      });
+    return () => controller.abort();
+  }, [capability.id, projectId, scope, refresh, refreshKey]);
+
+  const { acting, act, pending } = useDocumentActions(documents, again);
+  const moving = pending || (documents ?? []).some((doc) => !isSettled(doc.status) || removing[doc.key] === "");
+  useEffect(() => {
+    if (!moving) return;
+    const timer = window.setTimeout(() => setRefresh((value) => value + 1), POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [moving, refresh]);
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-baseline justify-between gap-2 pt-1">
+        <span className="text-[11.5px] font-semibold text-earth">
+          Filed on {capability.name} for {owner}
+        </span>
+        {moving && <span className="text-[11px] text-strata-700">Updating…</span>}
+      </div>
+      {listError && (
+        <p className="text-[11.5px] text-signal-rose" role="alert">
+          {listError}
+        </p>
+      )}
+      <ul className="grid gap-1.5" aria-live="polite">
         {(documents ?? []).map((doc) => {
-          const removal = removing[doc.name];
+          const removal = removing[doc.key];
           const removable = canRemove && isSettled(doc.status) && removal === undefined;
           const titled = doc.label?.checked ? labelTitle(doc.label) : "";
           const advice =
@@ -352,30 +635,18 @@ function ProjectDocuments({
               meta={
                 removal
                   ? `Not removed: ${removal}`
-                  : [titled, formatBytes(doc.size), TIME.format(new Date(doc.uploadedAt)), doc.detail]
-                      .filter(Boolean)
-                      .join(" · ")
+                  : [titled, formatBytes(doc.size), TIME.format(new Date(doc.uploadedAt)), doc.detail].filter(Boolean).join(" · ")
               }
               aside={
                 <span className="flex items-center gap-1.5">
                   {removal === "" ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-signal-sky">
-                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+                    <Chip tone="text-signal-sky" Icon={LoaderCircle} spin>
                       Removing
-                    </span>
+                    </Chip>
                   ) : (
                     <StatusChip status={doc.status} />
                   )}
-                  {removable && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmRemove(doc.key)}
-                      aria-label={`Remove ${doc.name} from Cortex`}
-                      className="grid size-7 place-items-center rounded-md text-strata-700 transition-colors hover:bg-white/80 hover:text-earth focus-visible:outline-2 focus-visible:outline-olivine-500"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  )}
+                  {removable && <RemoveButton name={doc.name} onClick={() => setConfirm(doc.key)} />}
                 </span>
               }
             >
@@ -386,33 +657,20 @@ function ProjectDocuments({
                   onKeep={() => void act(doc, request, "keep")}
                   onStay={() => void act(doc, request, "stay")}
                   onMove={() => advice.kind === "move" && void act(doc, request, "move", advice.to)}
-                  onRemove={removable ? () => setConfirmRemove(doc.key) : undefined}
+                  onRemove={removable ? () => setConfirm(doc.key) : undefined}
                   who={scope === "tenant" ? "An organisation admin" : "Someone who can add to this project"}
                 />
               )}
-              {confirmRemove === doc.key && (
-                <div className="grid gap-2 border-t border-strata-300/80 pt-2" role="alertdialog">
-                  <p className="text-[11.5px] leading-snug text-earth">
-                    Remove {doc.name} from Cortex for {owner}? Search stops using it within a few minutes. The
-                    original is kept as a deleted version for audit.
-                  </p>
-                  <div className="flex gap-1.5">
-                    <button type="button" onClick={() => void remove(doc)} className={`${BUTTON} bg-signal-rose text-white hover:bg-signal-rose/85`}>
-                      Remove
-                    </button>
-                    <button type="button" onClick={() => setConfirmRemove(null)} className={`${BUTTON} border border-strata-300/80 text-earth hover:bg-white/80`}>
-                      Keep
-                    </button>
-                  </div>
-                </div>
+              {confirm === doc.key && (
+                <ConfirmRemove name={doc.name} owner={owner} onRemove={() => void remove(doc, { pin: capability.id, scope })} onKeep={() => setConfirm(null)} />
               )}
             </Row>
           );
         })}
       </ul>
-      {documents && documents.length === 0 && uploads.length === 0 && (
+      {documents && documents.length === 0 && (
         <p className="rounded-xl border border-dashed border-strata-300/80 px-3.5 py-3 text-[12.5px] text-strata-700">
-          No documents for {capability.name} {scope === "tenant" ? "for your organisation" : "on this project"} yet.
+          Nothing filed on {capability.name} {scope === "tenant" ? "for your organisation" : `for ${projectName}`} yet.
         </p>
       )}
     </div>
@@ -420,7 +678,8 @@ function ProjectDocuments({
 }
 
 /**
- * The document dropzone of a pin, wired to Cortex when this deployment has it.
+ * The document intake of a pin, wired to Cortex when this deployment has it: the
+ * project, its inbox (uploads waiting to be filed), and what is filed on this pin.
  * Without Cortex (or a project), files stay staged in this browser as before.
  */
 export function DocumentIntake({
@@ -432,11 +691,10 @@ export function DocumentIntake({
   lobe: Lobe;
   renderDropzone: (onFiles: (files: File[]) => void) => React.ReactNode;
 }) {
-  const { reply, error } = useCortexProjects();
-  const stored = useCortex((state) => state.projectId);
-  const setProject = useCortex((state) => state.setProject);
+  const { reply, error, project, note, setProject } = useCortexProject();
   const stageFiles = useCortex((state) => state.stageFiles);
   const [scope, setScope] = useState<DocumentScope>("project");
+  const [filed, setFiled] = useState(0);
   const stageLocally = (files: File[]) => stageFiles(capability.id, "document", files);
   const sharable = ORGANISATION_PINS.has(capability.id);
 
@@ -450,13 +708,22 @@ export function DocumentIntake({
       </div>
     );
   }
-  const project = reply.projects.find((item) => item.id === stored) ?? reply.projects[0];
   const why = noProjectReason(reply, project);
-  if (why || !project) {
+  if (why) {
     return (
       <div className="grid gap-1.5">
         {renderDropzone(stageLocally)}
         <p className="text-[11.5px] text-strata-700">{why} Files stay in this browser.</p>
+      </div>
+    );
+  }
+  if (!project) {
+    return (
+      <div className="grid gap-2">
+        <ProjectPicker projects={reply.projects} value="" onChange={setProject} />
+        <p className="rounded-xl border border-dashed border-strata-300/80 px-3.5 py-3 text-[12px] leading-snug text-strata-700">
+          {note ?? "Choose a project to give Cortex its documents."}
+        </p>
       </div>
     );
   }
@@ -465,10 +732,21 @@ export function DocumentIntake({
   return (
     <div className="grid gap-2.5">
       <ProjectPicker projects={reply.projects} value={project.id} onChange={setProject} />
+      <DocumentInbox
+        key={`inbox:${project.id}`}
+        capability={capability}
+        lobe={lobe}
+        project={project}
+        canUpload={reply.canUpload}
+        canRemove={reply.canRemove}
+        canShare={reply.canShare}
+        renderDropzone={renderDropzone}
+        onFiled={() => setFiled((value) => value + 1)}
+      />
       {sharable && (
-        <div className="grid gap-1">
-          <span className="text-[11.5px] font-medium text-strata-700">Give to</span>
-          <div role="radiogroup" aria-label="Give documents to" className="grid grid-cols-2 gap-1 rounded-lg bg-strata-300/45 p-0.5">
+        <div className="grid gap-1 pt-1">
+          <span className="text-[11.5px] font-medium text-strata-700">Show what is filed for</span>
+          <div role="radiogroup" aria-label="Show documents filed for" className="grid grid-cols-2 gap-1 rounded-lg bg-strata-300/45 p-0.5">
             {(
               [
                 ["project", "This project"],
@@ -496,7 +774,7 @@ export function DocumentIntake({
           )}
         </div>
       )}
-      <ProjectDocuments
+      <PinDocuments
         key={`${capability.id}:${project.id}:${forOrganisation ? "tenant" : "project"}`}
         capability={capability}
         lobe={lobe}
@@ -507,7 +785,7 @@ export function DocumentIntake({
         canUpload={forOrganisation ? reply.canShare : reply.canUpload}
         canRemove={forOrganisation ? reply.canShare && reply.canRemove : reply.canRemove}
         canShare={reply.canShare}
-        renderDropzone={renderDropzone}
+        refreshKey={filed}
       />
     </div>
   );

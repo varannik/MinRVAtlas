@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { CircleCheck, CircleHelp, LoaderCircle, Sparkles } from "lucide-react";
 
 import { formatRequirement, type RequirementScope, type RequirementUnit } from "@/lib/requirements/catalog";
-import { useCortex } from "@/store/cortex-store";
-import { readJson, useCortexProjects } from "./cortex-projects";
+import { readJson, useCortexProject } from "./cortex-projects";
 
 /**
  * The registry values the journey's checks decide with (lib/requirements), for the
@@ -113,9 +112,7 @@ function ValueRow({ value, canDecide, busy, onDecide }: { value: Value; canDecid
 }
 
 export function RegistryValues() {
-  const { reply: projects } = useCortexProjects();
-  const stored = useCortex((state) => state.projectId);
-  const project = projects?.projects.find((item) => item.id === stored) ?? projects?.projects[0];
+  const { project, note } = useCortexProject();
   const [reply, setReply] = useState<Reply | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,7 +160,7 @@ export function RegistryValues() {
     }
   };
 
-  if (!project) return null;
+  if (!project) return <p className="text-[12px] leading-snug text-strata-700">{note ?? "Choose a project to see its registry values."}</p>;
   if (!reply) return <p className="text-[12px] text-strata-700">{error ?? "Loading the registry values…"}</p>;
   if (!reply.scope) return <p className="text-[12px] text-strata-700">{reply.message}</p>;
 

@@ -8,7 +8,18 @@ import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 
 import { applyAction } from "./engine";
 import { seedScenario } from "@/test/seed";
-import { JourneyConflict, changeKey, journeyKey, loadJourney, saveJourney, startingFrom, type StoredJourney } from "./storage.server";
+import { cortexScopeOf } from "./steps";
+import {
+  JourneyConflict,
+  changeKey,
+  importJourney,
+  importableTasks,
+  journeyKey,
+  loadJourney,
+  saveJourney,
+  startingFrom,
+  type StoredJourney,
+} from "./storage.server";
 
 /** As the server starts it: the project's scenario from the Atlas table, else a new project. */
 const startingPoint = (projectId: string) => startingFrom(seedScenario(projectId === "fujairah-mineral" ? projectId : "new"));
@@ -133,5 +144,55 @@ describe("saving a change", () => {
       assert.equal(error.current.version, 5);
       return true;
     });
+  });
+});
+
+
+describe("a project created from a new project's practice journey", () => {
+  const tasks = {
+    "setup.name": { status: "done" as const, value: "Oman Basalt" },
+    "methodology.category": { status: "done" as const, value: "technology" },
+    "methodology.registry": { status: "done" as const, value: "puro" },
+    "methodology.pick": { status: "done" as const, value: "puro-gsc" },
+    "package.plan": { status: "done" as const, files: [{ name: "Plan.pdf", size: 10 }] },
+    "monitor.readings": { status: "done" as const, files: [{ name: "readings.xlsx", size: 10 }] },
+  };
+
+  it("keeps the answers, but not documents given in practice, which never reached Cortex", () => {
+    const kept = importableTasks(tasks, "fourfourone", "oman-basalt");
+    assert.deepEqual(kept.dropped, ["package.plan"]);
+    assert.ok(kept.tasks["monitor.readings"]);
+    assert.ok(kept.tasks["setup.name"]);
+  });
+
+  it("saves them as its first journey, with where they came from", async () => {
+    const fake = new FakeDynamo();
+    const record = { current: "methodology" as const, laps: 0, tasks };
+    const saved = await importJourney(fake.client, TABLE, { tenantId: "fourfourone", projectId: "oman-basalt", by: "sub-1", record, from: "practice:new", now: NOW });
+    assert.equal(saved.version, 1);
+    const [journey, start, imported] = puts(fake);
+    assert.equal(journey.Put.Item.version.N, "1");
+    assert.equal(journey.Put.ConditionExpression, "attribute_not_exists(pk)");
+    assert.equal(start.Put.Item.sk.S, changeKey(0));
+    assert.equal(start.Put.Item.action.S, "start");
+    assert.equal(imported.Put.Item.action.S, "import");
+    assert.equal(imported.Put.Item.from.S, "practice:new");
+    assert.equal(imported.Put.Item.answers.N, "6");
+  });
+
+  it("is refused when the project already has a journey", async () => {
+    const fake = new FakeDynamo(storedItem(3), true);
+    const record = { current: "setup" as const, laps: 0, tasks: {} };
+    await assert.rejects(
+      importJourney(fake.client, TABLE, { tenantId: "fourfourone", projectId: "oman-basalt", by: "sub-1", record, from: "practice:new", now: NOW }),
+      JourneyConflict,
+    );
+  });
+
+  it("gives Cortex its registry, methodology and edition as Cortex names them", () => {
+    assert.deepEqual(cortexScopeOf(tasks), { registry: "puro", methodology: "puro-geologically-stored-carbon", edition: "2024-v5" });
+    assert.deepEqual(cortexScopeOf({ ...tasks, "methodology.pick": { status: "open" } }), { registry: "puro" });
+    // A registry of another pathway type does not count.
+    assert.deepEqual(cortexScopeOf({ ...tasks, "methodology.category": { status: "done", value: "nature" } }), {});
   });
 });

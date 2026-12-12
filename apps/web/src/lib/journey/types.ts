@@ -126,6 +126,8 @@ export interface Methodology {
   detail?: string;
   lock?: string;
   mapped: boolean;
+  /** The methodology and edition as Cortex names them (tenancy table and registry documents). */
+  cortex?: { methodology: string; edition: string };
 }
 
 export type TaskStatus = "open" | "checking" | "flagged" | "done";

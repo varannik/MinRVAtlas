@@ -10,6 +10,10 @@ import access
 # (apps/web/src/lib/cortex/uploads.ts: DOCUMENT_PINS, ORGANISATION_PINS).
 DOCUMENT_PINS = frozenset({"evidence", "calibration", "knowledge", "protocols", "reviewer"})
 ORGANISATION_PINS = frozenset({"knowledge", "protocols", "reviewer"})
+# Where a project's uploads wait to be filed: tenants/<t>/projects/<p>/inbox/<file>.
+# Cortex reads and labels them there, holds them out of search, and suggests a pin;
+# a person files each one (uploads.ts: INBOX). Not a pin: nothing is filed here.
+INBOX = "inbox"
 
 
 class NotAllowed(Exception):
@@ -43,9 +47,19 @@ def pin_of(key):
     return rest[0] if len(rest) > 1 else None
 
 
+def is_inbox(key):
+    """Whether a key is an upload waiting to be filed: tenants/<t>/projects/<p>/inbox/<file>."""
+    try:
+        scope = access.key_scope(key)
+    except ValueError:
+        return False
+    return scope["scope"] == "project" and pin_of(key) == INBOX
+
+
 def move_target(event):
     """The key a document moves to: the same file, on another pin of the same project,
-    or given to (or taken back from) the whole organisation."""
+    or given to (or taken back from) the whole organisation. An upload waiting in the
+    project's inbox moves out of it this way when a person files it; nothing moves in."""
     source = check(event)
     target = check(event, event.get("to_key"))
     if target == source:

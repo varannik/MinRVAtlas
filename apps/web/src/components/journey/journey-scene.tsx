@@ -532,6 +532,8 @@ function PinTip({ colour, working }: { colour: string; working: boolean }) {
 function OrbPins({ taskId, working }: { taskId: string; working: boolean }) {
   const scenarioId = useJourney((state) => state.scenarioId);
   const projectId = useJourney((state) => state.project?.id ?? null);
+  // The Cortex project the journey is for; a practice journey is none.
+  const cortexProject = useJourney((state) => (state.project && !state.project.practice ? state.project.id : null));
   const tasks = useJourney((state) => state.tasks);
   const staged = useCortex((state) => state.staged);
   const plan = usePlan();
@@ -635,7 +637,7 @@ function OrbPins({ taskId, working }: { taskId: string; working: boolean }) {
                 <div className="-translate-x-full -translate-y-1/2 pr-1">
                   {/* A plain link: this label renders outside the app router. */}
                   <a
-                    href={cortexHref(use.id, journeyHref(projectId, scenarioId))}
+                    href={cortexHref(use.id, journeyHref(projectId, scenarioId), cortexProject)}
                     data-journey-label
                     onPointerDown={(event) => event.stopPropagation()}
                     title={`${content?.sources.join(" · ") ?? ""}\nOpen ${capability.name} in Cortex${ready ? "" : " to add some"}`}

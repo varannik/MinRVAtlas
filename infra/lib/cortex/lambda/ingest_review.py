@@ -18,7 +18,7 @@ import os
 from datetime import datetime, timezone
 
 import labels
-from ownership import NotAllowed, check
+from ownership import NotAllowed, check, is_inbox
 
 ACTIONS = ("keep", "stay")
 _s3 = None
@@ -51,6 +51,8 @@ def handler(event, _context):
     action = event.get("action")
     if action not in ACTIONS:
         raise NotAllowed(f"Unknown decision {action!r}.")
+    if is_inbox(key):
+        raise NotAllowed(f"{key} is waiting to be filed: file it on a pin instead.")
     bucket = os.environ["PARSED_BUCKET"]
     try:
         label = json.loads(s3().get_object(Bucket=bucket, Key=labels.label_key(key))["Body"].read())

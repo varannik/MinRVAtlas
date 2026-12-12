@@ -8,6 +8,7 @@ import {
   type DynamoDBClient,
 } from "@aws-sdk/client-dynamodb";
 
+import { filingProblem } from "@/lib/cortex/uploads";
 import { settledTasks, type JourneyAction, type JourneyRecord, type Outcome, type Tasks } from "./engine";
 import { scenarioOrNew } from "@/lib/atlas/scenarios.server";
 import { planOf } from "./steps";
@@ -124,6 +125,78 @@ export function changeRecord(action: JourneyAction, outcome: Outcome) {
   }
   if (action.action === "advance") record.step = { S: outcome.record.current };
   return record;
+}
+
+/**
+ * The answers of a practice journey a new project can keep. A document given in
+ * practice never reached Cortex, so a task answered with one starts again on the
+ * project (spreadsheets, kept by name, stay).
+ */
+export function importableTasks(tasks: Tasks, tenantId: string, projectId: string): { tasks: Tasks; dropped: string[] } {
+  const kept: Tasks = {};
+  const dropped: string[] = [];
+  for (const [id, task] of Object.entries(tasks)) {
+    if (!task) continue;
+    if (task.files?.some((file) => filingProblem(file, tenantId, projectId))) dropped.push(id);
+    else kept[id] = task;
+  }
+  return { tasks: kept, dropped };
+}
+
+/**
+ * The first journey of a project just created from a practice journey: the person's
+ * answers become the project's, saved as version 1 with a start record (scenario "new")
+ * and an import record that names where they came from. Refused if the project already
+ * has a journey.
+ */
+export async function importJourney(
+  dynamo: DynamoDBClient,
+  table: string,
+  input: { tenantId: string; projectId: string; by: string; record: JourneyRecord; from: string; now: string },
+): Promise<StoredJourney> {
+  const pk = journeyKey(input.tenantId, input.projectId);
+  const { record } = input;
+  const answers = Object.values(record.tasks).filter((task) => task?.status && task.status !== "open").length;
+  const change = (version: number, item: Record<string, AttributeValue>) => ({
+    Put: {
+      TableName: table,
+      Item: { pk: { S: pk }, sk: { S: changeKey(version) }, ...item, version: { N: String(version) }, by: { S: input.by }, at: { S: input.now } },
+      ConditionExpression: "attribute_not_exists(pk)",
+    },
+  });
+  try {
+    await dynamo.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: table,
+              Item: {
+                pk: { S: pk },
+                sk: { S: JOURNEY_SK },
+                current: { S: record.current },
+                laps: { N: String(record.laps) },
+                tasks: { S: JSON.stringify(record.tasks) },
+                summary: { S: JSON.stringify(journeySummary(record)) },
+                version: { N: "1" },
+                updatedAt: { S: input.now },
+                updatedBy: { S: input.by },
+              },
+              ConditionExpression: "attribute_not_exists(pk)",
+            },
+          },
+          change(0, { action: { S: "start" }, scenario: { S: "new" } }),
+          change(1, { action: { S: "import" }, from: { S: input.from.slice(0, VALUE_IN_CHANGE) }, answers: { N: String(answers) } }),
+        ],
+      }),
+    );
+  } catch (error) {
+    if (error instanceof TransactionCanceledException) {
+      throw new JourneyConflict(await loadJourney(dynamo, table, input.tenantId, input.projectId));
+    }
+    throw error;
+  }
+  return { ...record, version: 1, stored: true, updatedAt: input.now };
 }
 
 /**

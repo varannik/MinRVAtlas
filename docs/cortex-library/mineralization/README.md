@@ -35,7 +35,7 @@ for d in science law measurement; do
 done
 ```
 
-Each file is scanned, admitted, parsed by Bedrock Data Automation (billed per page), labelled and indexed. The library has about 2,100 PDF pages plus six Word templates. Organisation-only copies (not shared with other organisations) go through the Cortex page instead: Knowledge pin, "Every project".
+Each file is scanned, admitted, parsed by Bedrock Data Automation (billed per page), labelled and indexed. The library has about 2,100 PDF pages plus six Word templates. Organisation-only copies (not shared with other organisations) go through the Cortex page instead: drop them on any document pin ("Add documents"). Cortex reads each one, holds it out of search, and suggests where it belongs; an organisation admin files it, for example in "Protocols · every project". Filing does not parse the file again.
 
 ## Puro registry rules: `protocols/puro/`
 

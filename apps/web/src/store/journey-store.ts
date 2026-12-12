@@ -90,6 +90,12 @@ interface JourneyState extends JourneyRecord {
    */
   load: (id: ScenarioId, seed?: Tasks, restart?: boolean) => Promise<OpenResult>;
   openProject: (projectId: string, name?: string) => Promise<OpenResult>;
+  /**
+   * Create the open new-project practice journey as a project in Cortex (organisation
+   * admins): its answers become the project's, and the journey opens it. Resolves with
+   * the new project's id, or null when it was not created (sync says why).
+   */
+  createProject: (id?: string) => Promise<string | null>;
   selectStep: (id: StepId | null) => void;
   selectTask: (id: string | null) => void;
   hoverStep: (id: StepId | null) => void;
@@ -361,6 +367,36 @@ export const useJourney = create<JourneyState>()(
           if (get().epoch !== epoch) return "superseded";
           set({ sync: { state: "error", message: "Cortex could not be reached." } });
           return "failed";
+        }
+      },
+
+      createProject: async (id) => {
+        const state = get();
+        const practice = state.project;
+        if (!practice?.practice || state.scenarioId !== "new") return null;
+        const name = state.base.tasks["setup.name"]?.value?.trim();
+        if (!name) {
+          set({ sync: { state: "error", message: "Give the facility a name first: the project is created under it." } });
+          return null;
+        }
+        set({ sync: { state: "saving" } });
+        try {
+          const response = await fetch("/api/cortex/projects", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name, practice: practice.id, id }),
+          });
+          const body = await readJson(response);
+          const created = body.project as { id?: string; name?: string } | undefined;
+          if (!response.ok || !created?.id) {
+            set({ sync: { state: "error", message: String(body.error ?? "The project could not be created in Cortex.") } });
+            return null;
+          }
+          const result = await get().openProject(created.id, created.name);
+          return result === "open" ? created.id : null;
+        } catch {
+          set({ sync: { state: "error", message: "Cortex could not be reached; the project was not created." } });
+          return null;
         }
       },
 

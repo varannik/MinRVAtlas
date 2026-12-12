@@ -189,6 +189,18 @@ export const REGISTRIES: Registry[] = (catalog.registries as Raw[]).map((entry) 
   };
 });
 
+/** Cortex slugs: the tenancy table's pattern for its ids, plus "." for editions such as v1.5. */
+const SLUG = /^[a-z0-9][a-z0-9.-]{0,79}$/;
+
+function cortexNames(value: unknown, where: string): Methodology["cortex"] {
+  if (value === undefined) return undefined;
+  const raw = (value ?? {}) as Raw;
+  const methodology = String(raw.methodology ?? "");
+  const edition = String(raw.edition ?? "");
+  if (!SLUG.test(methodology) || !SLUG.test(edition)) fail(where, '"cortex" needs a methodology and an edition, each a lowercase slug');
+  return { methodology, edition };
+}
+
 export const METHODOLOGIES: Methodology[] = (catalog.methodologies as Raw[]).map((entry) => ({
   id: String(entry.id),
   registry: String(entry.registry),
@@ -198,6 +210,7 @@ export const METHODOLOGIES: Methodology[] = (catalog.methodologies as Raw[]).map
   detail: optionalText(entry.detail),
   lock: optionalText(entry.lock),
   mapped: entry.mapped === true,
+  cortex: cortexNames(entry.cortex, `methodology ${entry.id}`),
 }));
 
 export const REGISTRY_BY_ID: Record<string, Registry> = Object.fromEntries(REGISTRIES.map((entry) => [entry.id, entry]));

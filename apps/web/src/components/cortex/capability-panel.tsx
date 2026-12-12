@@ -26,7 +26,7 @@ import {
 } from "@/lib/cortex/capabilities";
 import { stagedFor, useCortex, type StagedItem } from "@/store/cortex-store";
 import { AskCortex } from "./ask-cortex";
-import { ProjectPicker, noProjectReason, useCortexProjects } from "./cortex-projects";
+import { ProjectPicker, noProjectReason, useCortexProject } from "./cortex-projects";
 import { DocumentIntake } from "./document-intake";
 import { KnowledgeList } from "./knowledge-list";
 import { RegistryValues } from "./registry-values";
@@ -501,7 +501,7 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
               <div className="flex items-baseline justify-between gap-2">
                 <SectionTitle>Teach Cortex</SectionTitle>
                 <span className="text-[11px] text-strata-700">
-                  {capability.document ? "Documents go to Cortex · the rest stays in this browser" : "Stays in this browser for now"}
+                  {capability.document ? "Documents go to Cortex to be filed · the rest stays in this browser" : "Stays in this browser for now"}
                 </span>
               </div>
               {capability.data && (
@@ -517,7 +517,16 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
                   capability={capability}
                   lobe={lobe}
                   renderDropzone={(onFiles) => (
-                    <Dropzone intake={capability.document!} kind="document" lobe={lobe} onFiles={onFiles} />
+                    <Dropzone
+                      intake={{
+                        ...capability.document!,
+                        label: "Add documents",
+                        hint: "Cortex reads each one and suggests where it belongs; you file it there. It is not searched until it is filed.",
+                      }}
+                      kind="document"
+                      lobe={lobe}
+                      onFiles={onFiles}
+                    />
                   )}
                 />
               )}
@@ -579,9 +588,7 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
  * project: asking on the left, what it knows on the right, then `side` below it.
  */
 function ProjectSections({ side }: { side: React.ReactNode }) {
-  const { reply, error } = useCortexProjects();
-  const stored = useCortex((state) => state.projectId);
-  const setProject = useCortex((state) => state.setProject);
+  const { reply, error, project, note, setProject } = useCortexProject();
   const asking = useCortex((state) =>
     Object.values(state.chats).some((chat) => chat.turns.some((turn) => turn.state === "asking")),
   );
@@ -599,16 +606,18 @@ function ProjectSections({ side }: { side: React.ReactNode }) {
       />
     );
   }
-  const project = reply.projects.find((item) => item.id === stored) ?? reply.projects[0];
   const why = noProjectReason(reply, project);
   if (why || !project) {
     return (
       <Columns
         main={
-          <section className="grid min-w-0 gap-2.5" aria-label="Ask Cortex">
-            <SectionTitle>Ask Cortex</SectionTitle>
-            <p className="text-[12px] text-strata-700">{why}</p>
-          </section>
+          <>
+            {!why && <ProjectPicker projects={reply.projects} value="" onChange={setProject} />}
+            <section className="grid min-w-0 gap-2.5" aria-label="Ask Cortex">
+              <SectionTitle>Ask Cortex</SectionTitle>
+              <p className="text-[12px] leading-snug text-strata-700">{why ?? note ?? "Choose a project to ask Cortex about it."}</p>
+            </section>
+          </>
         }
         side={side}
       />
@@ -682,8 +691,8 @@ export function CorePanel() {
                 ))}
               </dl>
               <p className="text-[11.5px] leading-snug text-strata-700">
-                Documents given to a pin (PDF and Word) go to Cortex for your project. Data files and details are
-                staged here until their backend exists.
+                Documents (PDF and Word) go to Cortex for your project: it reads each one and suggests the pin it
+                belongs on, and you file it. Data files and details are staged here until their backend exists.
               </p>
             </section>
 

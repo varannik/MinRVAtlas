@@ -51,10 +51,18 @@ type CortexState = {
   stagedLoaded: boolean;
   /** Read the staged list from the server, once per page. */
   loadStaged: () => Promise<void>;
-  /** Cortex project that documents are sent to (from the tenancy table); this page only, the first project otherwise. */
+  /**
+   * Cortex project that documents are sent to (from the tenancy table); this page only.
+   * Set by the link Cortex was opened from (a project's journey) or by the picker;
+   * otherwise the first project.
+   */
   projectId: string | null;
+  /** Opened from a practice journey: no Cortex project until the person picks one. */
+  fromPractice: boolean;
   select: (focus: Focus) => void;
   setProject: (projectId: string) => void;
+  /** Where Cortex was opened from: a project's journey, a practice journey, or neither. */
+  openedFrom: (projectId: string | null, practice: boolean) => void;
   hover: (focus: Focus) => void;
   stageFiles: (capabilityId: CapabilityId, kind: IntakeKind, files: File[]) => void;
   stageMetadata: (
@@ -116,8 +124,10 @@ export const useCortex = create<CortexState>()(
         }
       },
       projectId: null,
+      fromPractice: false,
       select: (focus) => set({ selected: focus }),
-      setProject: (projectId) => set({ projectId }),
+      setProject: (projectId) => set({ projectId, fromPractice: false }),
+      openedFrom: (projectId, practice) => set({ projectId, fromPractice: !projectId && practice }),
       hover: (focus) => set({ hovered: focus }),
       stageFiles: (capabilityId, kind, files) => {
         const added: StagedItem[] = files.map((file) => ({

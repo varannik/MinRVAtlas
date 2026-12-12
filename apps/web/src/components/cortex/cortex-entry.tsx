@@ -21,6 +21,16 @@ const CortexWorkspace = dynamic(
   },
 );
 
-export function CortexEntry({ pin = null, back = null }: { pin?: string | null; back?: string | null }) {
-  return <CortexWorkspace pin={pin} back={back} />;
+export function CortexEntry({
+  pin = null,
+  back = null,
+  project = null,
+  practice = false,
+}: {
+  pin?: string | null;
+  back?: string | null;
+  project?: string | null;
+  practice?: boolean;
+}) {
+  return <CortexWorkspace pin={pin} back={back} project={project} practice={practice} />;
 }

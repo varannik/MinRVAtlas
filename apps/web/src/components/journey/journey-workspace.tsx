@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, CircleAlert, Cloud, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, Cloud, FolderPlus, LoaderCircle, RotateCcw, X } from "lucide-react";
 
-import { useCortexProjects } from "@/components/cortex/cortex-projects";
+import { forgetProjects, useCortexProjects } from "@/components/cortex/cortex-projects";
 import { atlasSeed, type AtlasProjectHint } from "@/lib/journey/atlas";
 import { formatLocation } from "@/lib/journey/cortex";
 import { stepState } from "@/lib/journey/steps";
@@ -127,6 +127,7 @@ function SyncNote() {
       </p>
     );
   }
+  if (project.practice && scenarioId === "new") return <NewProjectNote base={base} />;
   if (project.practice) {
     return (
       <p className={`${base} items-center text-calcite/75`}>
@@ -152,6 +153,53 @@ function SyncNote() {
           ? "Saved for everyone on this project."
           : "Nothing saved yet: your first answer saves the journey for the team."}
     </p>
+  );
+}
+
+/**
+ * A new project is practice until it is created in Cortex: then its documents and its
+ * journey are the project's, for everyone on it. Organisation admins create it, once
+ * the facility has a name.
+ */
+function NewProjectNote({ base }: { base: string }) {
+  const { reply } = useCortexProjects();
+  const named = useJourney((state) => Boolean(state.base.tasks["setup.name"]?.value?.trim()));
+  const createProject = useJourney((state) => state.createProject);
+  const [creating, setCreating] = useState(false);
+  const canCreate = Boolean(reply?.configured && reply.tenantStatus === "active" && reply.canCreate);
+
+  const create = async () => {
+    setCreating(true);
+    // Opened for an Atlas project Cortex does not have yet: it keeps the Atlas id.
+    const wanted = new URLSearchParams(window.location.search).get("project");
+    const id = await createProject(wanted && wanted !== "new" ? wanted : undefined);
+    setCreating(false);
+    if (!id) return;
+    forgetProjects();
+    // The address names the project now, so a reload or a link opens it.
+    window.history.replaceState(null, "", `/journey?project=${encodeURIComponent(id)}`);
+  };
+
+  return (
+    <div className={`${base} flex-col text-calcite/75`}>
+      <span>
+        New project, saved for you only until it is created in Cortex. Then its documents and journey are the project&apos;s.
+      </span>
+      {canCreate ? (
+        <button
+          type="button"
+          disabled={!named || creating}
+          onClick={() => void create()}
+          title={named ? "Create this project in your organisation on Cortex" : "Give the facility a name first"}
+          className="inline-flex items-center gap-1 rounded-md bg-calcite/15 px-2 py-1 font-semibold text-calcite hover:bg-calcite/25 disabled:opacity-50"
+        >
+          {creating ? <LoaderCircle className="size-3 animate-spin" /> : <FolderPlus className="size-3" />}
+          {named ? "Create project" : "Name the facility to create it"}
+        </button>
+      ) : reply ? (
+        <span className="opacity-80">An organisation admin creates it in Cortex.</span>
+      ) : null}
+    </div>
   );
 }
 

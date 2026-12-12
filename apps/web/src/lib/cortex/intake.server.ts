@@ -1,6 +1,14 @@
 import "server-only";
 
-import { DynamoDBClient, GetItemCommand, QueryCommand, type AttributeValue } from "@aws-sdk/client-dynamodb";
+import {
+  ConditionalCheckFailedException,
+  DynamoDBClient,
+  GetItemCommand,
+  PutItemCommand,
+  QueryCommand,
+  UpdateItemCommand,
+  type AttributeValue,
+} from "@aws-sdk/client-dynamodb";
 import { createHash } from "node:crypto";
 
 import {
@@ -21,21 +29,25 @@ import { CAPABILITY_BY_ID, type CapabilityId } from "./capabilities";
 import {
   CORTEX_ID,
   DOCUMENT_PINS,
+  INBOX,
   MAX_UPLOAD_BYTES,
   ORGANISATION_PINS,
   SCAN_TAG,
   allowedProjects,
+  canCreateProjects,
   canShareAcrossOrganisation,
   canUploadAs,
   documentKey,
   documentPlace,
   documentStatus,
   filingProblem,
+  inboxPrefix,
   isHeld,
   isSettled,
   isSha256,
   parseLabel,
   pinAndName,
+  projectIdFor,
   safeFileName,
   scopePrefix,
   searchesShared,
@@ -146,6 +158,8 @@ async function queryPrefix(env: CortexEnv, pk: string, prefix: string): Promise<
         TableName: env.tenancyTable,
         KeyConditionExpression: "pk = :pk AND begins_with(sk, :prefix)",
         ExpressionAttributeValues: { ":pk": { S: pk }, ":prefix": { S: prefix } },
+        // A project created a moment ago must be there when its journey opens.
+        ConsistentRead: true,
         ExclusiveStartKey: start,
       }),
     );
@@ -202,9 +216,108 @@ export async function requireProject(session: SessionPayload, env: CortexEnv, pr
   return project;
 }
 
+// ── New projects ────────────────────────────────────────────────────────────
+
+const MAX_PROJECT_NAME = 160;
+
+/**
+ * Create a project in the user's organisation on Cortex (organisation admins only): a
+ * PROJECT# item in the tenancy table, written with the tenant session, whose policy
+ * allows only project attributes in the user's own tenant. Its registry, methodology
+ * and edition follow its journey's answers (syncProjectScope).
+ */
+export async function createProject(
+  session: SessionPayload,
+  env: CortexEnv,
+  input: { name: string; /** The id it already has elsewhere (an Atlas project), when free. */ id?: string },
+): Promise<CortexProject> {
+  if (!canCreateProjects(session.role)) throw new CortexRefusal("Only organisation admins create projects in Cortex.", 403);
+  const name = input.name.trim().replace(/\s+/g, " ").slice(0, MAX_PROJECT_NAME);
+  if (!name) throw new CortexRefusal("Give the facility a name first.", 400);
+  const { tenantStatus, projects } = await projectsFor(session, env);
+  if (tenantStatus !== "active") throw new CortexRefusal("Your organisation is not active on Cortex.", 403);
+  // Admins see every project in their tenant, so these are all the ids taken.
+  const taken = new Set(projects.map((project) => project.id));
+  if (input.id && CORTEX_ID.test(input.id) && taken.has(input.id)) {
+    throw new CortexRefusal("That project is in Cortex already. Reload the page to open it.", 409);
+  }
+  const id = input.id && CORTEX_ID.test(input.id) ? input.id : projectIdFor(name, taken);
+  const dynamo = await projectDynamo(session, env, id);
+  const now = new Date().toISOString();
+  try {
+    await dynamo.send(
+      new PutItemCommand({
+        TableName: env.tenancyTable,
+        Item: {
+          pk: { S: `TENANT#${session.tenantId}` },
+          sk: { S: `PROJECT#${id}` },
+          name: { S: name },
+          createdBy: { S: session.sub },
+          createdAt: { S: now },
+        },
+        ConditionExpression: "attribute_not_exists(sk)",
+      }),
+    );
+  } catch (error) {
+    if (error instanceof ConditionalCheckFailedException) {
+      throw new CortexRefusal("Someone created a project with that name just now. Try again.", 409);
+    }
+    throw error;
+  }
+  return { id, name };
+}
+
+type ProjectScope = { registry?: string; methodology?: string; edition?: string };
+
+/**
+ * Keep a project's registry, methodology and edition in Cortex as its journey answers
+ * them: knowledge search narrows registry documents with them, and registry values are
+ * approved per edition. Returns the project as it now is.
+ */
+export async function syncProjectScope(
+  session: SessionPayload,
+  env: CortexEnv,
+  project: CortexProject,
+  scope: ProjectScope,
+): Promise<CortexProject> {
+  const fields = ["registry", "methodology", "edition"] as const;
+  if (fields.every((field) => (project[field] ?? undefined) === (scope[field] ?? undefined))) return project;
+  const set = fields.filter((field) => scope[field]);
+  const remove = fields.filter((field) => !scope[field]);
+  const values: Record<string, AttributeValue> = { ":by": { S: session.sub }, ":at": { S: new Date().toISOString() } };
+  for (const field of set) values[`:${field}`] = { S: scope[field] as string };
+  const dynamo = await projectDynamo(session, env, project.id);
+  await dynamo.send(
+    new UpdateItemCommand({
+      TableName: env.tenancyTable,
+      Key: { pk: { S: `TENANT#${session.tenantId}` }, sk: { S: `PROJECT#${project.id}` } },
+      UpdateExpression: [
+        `SET ${[...set.map((field) => `${field} = :${field}`), "updatedBy = :by", "updatedAt = :at"].join(", ")}`,
+        remove.length ? `REMOVE ${remove.join(", ")}` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      ExpressionAttributeValues: values,
+      ConditionExpression: "attribute_exists(sk)",
+    }),
+  );
+  return { id: project.id, name: project.name, ...Object.fromEntries(set.map((field) => [field, scope[field]])) };
+}
+
 function requirePin(pin: string): CapabilityId {
   if (!DOCUMENT_PINS.has(pin as CapabilityId)) throw new CortexRefusal("This pin does not take documents.", 400);
   return pin as CapabilityId;
+}
+
+/** A pin, or the project's inbox (where uploads wait to be filed: one project's, never the organisation's). */
+function requirePlace(pin: string, scope: DocumentScope): CapabilityId | typeof INBOX {
+  if (pin !== INBOX) return requirePin(pin);
+  if (scope !== "project") throw new CortexRefusal("Uploads wait to be filed in one project's inbox.", 400);
+  return INBOX;
+}
+
+function placePrefix(scope: DocumentScope, tenantId: string, projectId: string, pin: CapabilityId | typeof INBOX): string {
+  return pin === INBOX ? inboxPrefix(tenantId, projectId) : scopePrefix(scope, tenantId, projectId, pin);
 }
 
 /** Organisation-wide documents: method and rule pins only, changed by admins only. */
@@ -305,9 +418,9 @@ export async function signUpload(
   },
 ): Promise<UploadForm> {
   if (!canUploadAs(session.role)) throw new CortexRefusal("Your role can read Cortex but not add to it.", 403);
-  const pin = requirePin(input.pin);
   const scope = input.scope ?? "project";
-  requireScope(session, scope, pin, true);
+  const pin = requirePlace(input.pin, scope);
+  if (pin !== INBOX) requireScope(session, scope, pin, true);
   const problem = uploadProblem({ name: input.fileName, size: input.size });
   if (problem) throw new CortexRefusal(`${input.fileName}: ${problem}.`, 400);
   if (!isSha256(input.sha256)) throw new CortexRefusal("The file's fingerprint is missing. Reload the page and try again.", 400);
@@ -315,22 +428,22 @@ export async function signUpload(
   // that session may also write the tenant's own prefix, and nothing else.
   const project = await requireProject(session, env, input.projectId);
 
-  const key = documentKey(session.tenantId, input.projectId, pin, input.fileName, scope);
+  const prefix = placePrefix(scope, session.tenantId, input.projectId, pin);
+  const key = pin === INBOX ? `${prefix}${safeFileName(input.fileName)}` : documentKey(session.tenantId, input.projectId, pin, input.fileName, scope);
   const contentType = uploadType(key) as string;
   const s3 = await projectClient(session, env, input.projectId);
   // Same name, same pin: this upload replaces that document. Not while it is still
   // being scanned or admitted, or two runs would race for its passages.
-  const existing = (await documentsIn(s3, env, scopePrefix(scope, session.tenantId, input.projectId, pin))).find(
-    (doc) => doc.key === key,
-  );
+  const existing = (await documentsIn(s3, env, prefix)).find((doc) => doc.key === key);
   // The same content first: a file Cortex already has (even one still being read) is that document.
   await refuseDuplicate(session, env, s3, project, { scope, fileName: input.fileName, sha256: input.sha256 });
   if (existing && !isSettled(existing.status)) {
     throw new CortexRefusal(`${existing.name} is still being processed. Replace it once that has finished.`, 409);
   }
   if (existing && input.replace === false) {
+    const where = pin === INBOX ? "The documents waiting to be filed include" : `${CAPABILITY_BY_ID[pin].name} already has`;
     throw new CortexRefusal(
-      `${CAPABILITY_BY_ID[pin].name} already has a different ${existing.name}. Rename your file, or replace that one from the Cortex page.`,
+      `${where} a different ${existing.name}. Rename your file, or replace that one from the Cortex page.`,
       409,
       { reason: "name_taken", key: existing.key },
     );
@@ -379,12 +492,12 @@ export async function listDocuments(
   env: CortexEnv,
   input: { projectId: string; pin: string; scope?: DocumentScope },
 ): Promise<CortexDocument[]> {
-  const pin = requirePin(input.pin);
   const scope = input.scope ?? "project";
-  requireScope(session, scope, pin, false);
+  const pin = requirePlace(input.pin, scope);
+  if (pin !== INBOX) requireScope(session, scope, pin, false);
   await requireProject(session, env, input.projectId);
   const s3 = await projectClient(session, env, input.projectId);
-  return documentsIn(s3, env, scopePrefix(scope, session.tenantId, input.projectId, pin), { labelled: true });
+  return documentsIn(s3, env, placePrefix(scope, session.tenantId, input.projectId, pin), { labelled: true });
 }
 
 // ── Labels ──────────────────────────────────────────────────────────────────
@@ -540,7 +653,7 @@ async function searchedDocuments(
   s3: S3Client,
   project: CortexProject,
   gaps: Set<string>,
-  options: { labelled?: boolean } = {},
+  options: { labelled?: boolean; inbox?: boolean } = {},
 ): Promise<KnowledgeDocument[]> {
   const projectPrefix = `tenants/${session.tenantId}/projects/${project.id}/`;
   const organisationPrefix = `tenants/${session.tenantId}/tenant/`;
@@ -555,7 +668,9 @@ async function searchedDocuments(
   ]);
   const scoped = (docs: CortexDocument[], scope: DocumentScope, prefix: string): KnowledgeDocument[] =>
     docs.map((doc) => ({ ...doc, ...pinAndName(doc.key.slice(prefix.length)), scope, passages: null }));
-  return [...shared, ...scoped(organisation, "tenant", organisationPrefix), ...scoped(own, "project", projectPrefix)];
+  // Uploads waiting to be filed are not searched; they still count as documents Cortex has.
+  const projects = scoped(own, "project", projectPrefix).filter((doc) => options.inbox || doc.pin !== INBOX);
+  return [...shared, ...scoped(organisation, "tenant", organisationPrefix), ...projects];
 }
 
 /**
@@ -631,7 +746,7 @@ async function refuseDuplicate(
   project: CortexProject,
   input: { scope: DocumentScope; fileName: string; sha256: string },
 ): Promise<void> {
-  const documents = await searchedDocuments(session, env, s3, project, new Set());
+  const documents = await searchedDocuments(session, env, s3, project, new Set(), { inbox: true });
   const candidates = documents.filter(
     (doc) => doc.status !== "rejected" && (input.scope === "project" || doc.scope !== "project"),
   );
@@ -699,15 +814,15 @@ async function changeableDocument(
   env: CortexEnv,
   input: DocumentRequest,
   verb: string,
-): Promise<{ key: string; doc: CortexDocument; scope: DocumentScope; pin: CapabilityId; project: CortexProject }> {
+): Promise<{ key: string; doc: CortexDocument; scope: DocumentScope; pin: CapabilityId | typeof INBOX; project: CortexProject }> {
   if (!canUploadAs(session.role)) throw new CortexRefusal("Your role can read Cortex but not change it.", 403);
-  const pin = requirePin(input.pin);
   const scope = input.scope ?? "project";
-  requireScope(session, scope, pin, true);
+  const pin = requirePlace(input.pin, scope);
+  if (pin !== INBOX) requireScope(session, scope, pin, true);
   if (!input.name || safeFileName(input.name) !== input.name) throw new CortexRefusal("Unknown document.", 400);
   const project = await requireProject(session, env, input.projectId);
 
-  const prefix = scopePrefix(scope, session.tenantId, input.projectId, pin);
+  const prefix = placePrefix(scope, session.tenantId, input.projectId, pin);
   const key = `${prefix}${input.name}`;
   const s3 = await projectClient(session, env, input.projectId);
   const doc = (await documentsIn(s3, env, prefix, { labelled: true })).find((item) => item.key === key);
@@ -755,6 +870,7 @@ export async function decideOnDocument(
   input: DocumentRequest & { action: "keep" | "stay" },
 ): Promise<{ key: string }> {
   if (!env.reviewArn) throw new CortexRefusal("Deciding on Cortex's labels is not set up on this deployment.", 503);
+  if (input.pin === INBOX) throw new CortexRefusal("That document is waiting to be filed. File it on a pin instead.", 400);
   const { key, doc } = await changeableDocument(session, env, input, "Decide on");
   if (!doc.label?.checked) throw new CortexRefusal(`Cortex has not labelled ${doc.name}.`, 409);
   if (input.action === "keep" && !isHeld(doc.label)) {
@@ -781,24 +897,62 @@ export async function moveDocument(
   input: DocumentRequest & { toPin: string; toScope: DocumentScope },
 ): Promise<{ key: string; toKey: string }> {
   if (!env.moveArn) throw new CortexRefusal("Moving documents is not set up on this deployment.", 503);
+  if (input.pin === INBOX) throw new CortexRefusal("That document is waiting to be filed. File it on a pin instead.", 400);
   const { key, doc } = await changeableDocument(session, env, input, "Move");
   if (isHeld(doc.label)) {
     throw new CortexRefusal(`${doc.name} is held out of search. Keep it in Cortex or remove it before moving it.`, 409);
   }
+  const toKey = await freeTarget(session, env, { ...input, name: doc.name }, key);
+  await start(env.moveArn, "move", {
+    key,
+    to_key: toKey,
+    tenant_id: session.tenantId,
+    project_id: input.projectId,
+    requested_by: session.sub,
+  });
+  return { key, toKey };
+}
+
+/** The key a document would have on another pin or scope, refused when it is there already or taken. */
+async function freeTarget(
+  session: SessionPayload,
+  env: CortexEnv,
+  input: { projectId: string; name: string; toPin: string; toScope: DocumentScope },
+  from: string,
+): Promise<string> {
   const toPin = requirePin(input.toPin);
   requireScope(session, input.toScope, toPin, true);
   const toPrefix = scopePrefix(input.toScope, session.tenantId, input.projectId, toPin);
-  const toKey = `${toPrefix}${doc.name}`;
-  if (toKey === key) throw new CortexRefusal(`${doc.name} is already there.`, 400);
+  const toKey = `${toPrefix}${input.name}`;
+  if (toKey === from) throw new CortexRefusal(`${input.name} is already there.`, 400);
   const s3 = await projectClient(session, env, input.projectId);
   if ((await documentsIn(s3, env, toPrefix)).some((item) => item.key === toKey)) {
     const owner = input.toScope === "tenant" ? "for every project" : "on this project";
     throw new CortexRefusal(
-      `There is already a document named ${doc.name} on the ${CAPABILITY_BY_ID[toPin].name} pin ${owner}. Remove one of them first.`,
+      `There is already a document named ${input.name} on the ${CAPABILITY_BY_ID[toPin].name} pin ${owner}. Remove one of them first.`,
       409,
     );
   }
-  await start(env.moveArn, "move", {
+  return toKey;
+}
+
+/**
+ * File an upload waiting in the project's inbox on a pin, for this project or (admins)
+ * every project, once Cortex has read it. The move state machine admits it there and
+ * moves its label and passages into search, without parsing it again, then clears it
+ * from the inbox.
+ */
+export async function fileDocument(
+  session: SessionPayload,
+  env: CortexEnv,
+  input: { projectId: string; name: string; toPin: string; toScope: DocumentScope },
+): Promise<{ key: string; toKey: string }> {
+  if (!env.moveArn) throw new CortexRefusal("Filing documents is not set up on this deployment.", 503);
+  const { key, doc } = await changeableDocument(session, env, { projectId: input.projectId, pin: INBOX, name: input.name }, "File");
+  if (doc.status === "rejected") throw new CortexRefusal(`${doc.name} was not admitted, so it cannot be filed. Remove it.`, 409);
+  if (!doc.label) throw new CortexRefusal(`Cortex is still reading ${doc.name}. File it once it suggests a place.`, 409);
+  const toKey = await freeTarget(session, env, { ...input, name: doc.name }, key);
+  await start(env.moveArn, "file", {
     key,
     to_key: toKey,
     tenant_id: session.tenantId,

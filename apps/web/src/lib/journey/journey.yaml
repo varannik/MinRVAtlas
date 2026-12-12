@@ -7,7 +7,10 @@
 # How it is read (src/lib/journey/definition.ts):
 #   catalog    The choices in step 2: pathway type, then registries for that
 #              type, then methodologies for that registry. Only methodologies
-#              with `mapped: true` have their requirements below.
+#              with `mapped: true` have their requirements below. `cortex` is
+#              the methodology and edition as Cortex names them (the tenancy
+#              table, and shared/<registry>/<methodology>/<edition>/ for its
+#              registry documents); a project's answers here set them in Cortex.
 #   steps      The ten stations on the canvas. A task without `only` applies to
 #              every registry; `by_registry` swaps its wording (or any other
 #              field) for one registry. Until a registry is chosen, only the
@@ -78,6 +81,7 @@ catalog:
       version: Edition 2024 v5
       detail: BioCCS or DACCS with storage in geological formations, including dissolved-CO₂ injection into ultramafic rock.
       lock: The version is fixed when the Platform Agreement is signed (CP 4.2.3).
+      cortex: { methodology: puro-geologically-stored-carbon, edition: 2024-v5 }
       mapped: true
     - id: puro-biochar
       registry: puro
@@ -94,6 +98,7 @@ catalog:
       modules: [In-situ Mineralization v1.2, Biomass Feedstock Accounting v1.4, GHG Accounting v1.1, Energy Use Accounting v1.3]
       detail: Biogenic CO₂ captured at the source and stored, here by in-situ mineralisation.
       lock: The latest certified protocol at application, locked for the crediting period.
+      cortex: { methodology: isometric-bioccs, edition: v1.5 }
       mapped: true
     - id: isometric-dac
       registry: isometric

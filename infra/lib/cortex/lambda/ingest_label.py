@@ -9,6 +9,10 @@ then writes the passages to held/ instead of chunks/ when the document is held.
 Labelling never blocks ingestion: if Claude cannot be reached or gives no usable
 answer, the document is labelled unchecked and searched as before.
 
+action=place: a person filed an upload out of its project's inbox (move state
+machine), so its label is copied to the new key, no longer held, with the
+person's choice of place recorded. Claude is not asked again.
+
 A document removed or replaced while Claude read it gets no label: the removal
 has already cleared labels/, and a label written after it would outlive the
 document (and could hold a later copy as the same as a document that is gone).
@@ -93,7 +97,28 @@ def neighbours(place, project):
     return found
 
 
+def file_label(event):
+    """A person filed an upload out of the inbox (move state machine): its label moves
+    with it, no longer held, without asking Claude again."""
+    document, from_key = event["document"], event["from_key"]
+    reason = current.superseded(document, current.metadata(s3(), document["key"]))
+    if reason:
+        raise labels.Unlabelled(f"No label for {document['key']}: {reason}.")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    record = labels.placed(_read_label(labels.label_key(from_key)), document, from_key, event.get("requested_by"), now)
+    s3().put_object(
+        Bucket=os.environ["PARSED_BUCKET"],
+        Key=labels.label_key(document["key"]),
+        Body=json.dumps(record).encode(),
+        ContentType="application/json",
+    )
+    log.info(json.dumps({"cortex_label": "placed", "key": document["key"], "from": from_key, "kind": record.get("kind")}))
+    return {"checked": bool(record.get("checked")), "kind": record.get("kind"), "held": None}
+
+
 def handler(event, _context):
+    if event.get("action") == "place":
+        return file_label(event)
     document = event["document"]
     place = labels.place_of(document["key"])
     project = tenancy.project(place.get("tenant_id"), place.get("project_id")) if place["scope"] == "project" else None

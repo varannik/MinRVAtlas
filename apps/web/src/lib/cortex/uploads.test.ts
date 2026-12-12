@@ -4,7 +4,14 @@ import { describe, it } from "node:test";
 
 import {
   DOCUMENT_PINS,
+  INBOX,
   adviceFor,
+  canCreateProjects,
+  filingChoices,
+  filingPlaceName,
+  inboxPrefix,
+  inboxStage,
+  projectIdFor,
   duplicateNotes,
   isHeld,
   parseLabel,
@@ -353,5 +360,76 @@ describe("journey filings", () => {
   it("keeps a spreadsheet by name, never as a Cortex document", () => {
     assert.equal(filingProblem({ name: "tickets.xlsx", size: 5 }, T, P), null);
     assert.match(filingProblem({ name: "tickets.xlsx", size: 5, key: `tenants/${T}/projects/${P}/evidence/tickets.xlsx` }, T, P) ?? "", /not a document Cortex reads/);
+  });
+});
+
+
+describe("uploads waiting to be filed", () => {
+  const label = (fields: Partial<DocumentLabel>): DocumentLabel => ({ checked: true, labelledAt: "2026-12-01T10:00:00Z", ...fields });
+
+  it("waits in the project's inbox, never the organisation's", () => {
+    assert.equal(inboxPrefix("fourfourone", "fujairah-mineral"), "tenants/fourfourone/projects/fujairah-mineral/inbox/");
+    assert.equal(DOCUMENT_PINS.has(INBOX as never), false);
+    assert.equal(placeOfKey("tenants/fourfourone/projects/fujairah-mineral/inbox/GR.pdf", "Fujairah"), "the documents waiting to be filed in Fujairah");
+  });
+
+  it("is held, and shown as waiting, until someone files it", () => {
+    const parsed = parseLabel({ checked: true, held: "unplaced", labelled_at: "2026-12-01T10:00:00Z", placed: { by: "a", at: "b" } });
+    assert.equal(parsed?.held, "unplaced");
+    assert.equal(parsed?.placed?.by, "a");
+    assert.equal(isHeld(parsed), true);
+    const shown = withLabel({ status: "in_cortex", detail: "" }, parsed, new Date("2026-12-01T09:59:00Z"));
+    assert.equal(shown.status, "held");
+    assert.match(shown.detail, /Waiting to be filed/);
+  });
+
+  it("is filed from the inbox list, never moved", () => {
+    const doc = { scope: "project" as const, pin: INBOX, label: label({ kind: "registry_rules", pin: "protocols", appliesTo: "every_project" }) };
+    assert.equal(adviceFor(doc, { canUpload: true, canShare: true, placeOf: () => "" }), null);
+  });
+
+  it("suggests the pin its kind belongs on, for every project only when the user may give it to every project", () => {
+    const rules = label({ kind: "registry_rules", pin: "protocols", appliesTo: "every_project" });
+    const admin = filingChoices(rules, { canShare: true });
+    assert.deepEqual(admin.suggested, { pin: "protocols", scope: "tenant" });
+    assert.ok(admin.others.some((place) => place.pin === "protocols" && place.scope === "project"));
+    assert.ok(!admin.others.some((place) => place.pin === "protocols" && place.scope === "tenant"));
+    const operator = filingChoices(rules, { canShare: false });
+    assert.deepEqual(operator.suggested, { pin: "protocols", scope: "project" });
+    assert.ok(operator.others.every((place) => place.scope === "project"));
+    assert.equal(filingPlaceName({ pin: "protocols", scope: "tenant" }), "Protocols · every project");
+  });
+
+  it("suggests nothing for an unlabelled upload or one that is not MRV material, and offers every place", () => {
+    for (const doc of [label({ checked: false }), label({ kind: "not_mrv", pin: null }), null]) {
+      const { suggested, others } = filingChoices(doc, { canShare: false });
+      assert.equal(suggested, null);
+      assert.equal(others.length, DOCUMENT_PINS.size);
+    }
+  });
+
+  it("is reading until Cortex labels it, and unreadable when it never does", () => {
+    const now = new Date("2026-12-01T11:00:00Z");
+    const doc = { status: "in_cortex" as const, label: null, uploadedAt: "2026-12-01T10:50:00Z" };
+    assert.equal(inboxStage(doc, now), "reading");
+    assert.equal(inboxStage({ ...doc, uploadedAt: "2026-12-01T10:00:00Z" }, now), "unreadable");
+    assert.equal(inboxStage({ ...doc, status: "held", label: label({ held: "unplaced" }) }, now), "ready");
+    assert.equal(inboxStage({ ...doc, status: "scanning" }, now), "scanning");
+  });
+});
+
+describe("new projects", () => {
+  it("are created by organisation admins", () => {
+    assert.equal(canCreateProjects("tenant_admin"), true);
+    assert.equal(canCreateProjects("platform_admin"), true);
+    assert.equal(canCreateProjects("operator"), false);
+  });
+
+  it("are named from the facility, with a number when the name is taken", () => {
+    assert.equal(projectIdFor("Fujairah Peridotite Mineralisation", new Set()), "fujairah-peridotite-mineralisation");
+    assert.equal(projectIdFor("Fujairah Peridotite Mineralisation", new Set(["fujairah-peridotite-mineralisation"])), "fujairah-peridotite-mineralisation-2");
+    assert.equal(projectIdFor("Ōman Bäsalt — Pilot", new Set()), "oman-basalt-pilot");
+    assert.equal(projectIdFor("X", new Set()), "project-x");
+    assert.ok(projectIdFor("A very long facility name that goes on and on past forty characters", new Set()).length <= 40);
   });
 });

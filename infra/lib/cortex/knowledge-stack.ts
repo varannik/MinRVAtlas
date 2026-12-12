@@ -510,10 +510,14 @@ export class CortexKnowledgeStack extends Ew2Stack {
       environment: {
         TENANCY_TABLE: props.tenancyTable.tableName,
         KNOWLEDGE_BUCKET: this.knowledgeBucket.bucketName,
+        // Doc ids name the intake key, also for an upload filed out of its project's inbox.
+        INTAKE_BUCKET: this.intakeBucket.bucketName,
       },
     });
     this.intakeBucket.grantRead(this.admitFn);
     this.knowledgeBucket.grantPut(this.admitFn);
+    // Filing an upload out of a project's inbox copies its admitted file to the new key.
+    this.knowledgeBucket.grantRead(this.admitFn, "tenants/*");
     props.tenancyTable.grantReadData(this.admitFn);
 
     // Removal of a project's own document (tenants/ only: shared documents are never
@@ -674,6 +678,7 @@ export class CortexKnowledgeStack extends Ew2Stack {
 
     // A move copies the admitted file back into intake at its new key, so it is scanned,
     // admitted, parsed and labelled there like any upload; removal then clears the old place.
+    // Filing an upload out of a project's inbox skips that copy (see the move state machine).
     this.moveFn = new lambda.Function(this, "Move", {
       functionName: resourceName(stage, "cortex-move"),
       description: "Copy a Cortex document into intake at its new pin or scope",
@@ -927,6 +932,47 @@ export class CortexKnowledgeStack extends Ew2Stack {
       new sfn.Fail(this, "MoveRefused", { error: "NotAllowed", cause: "Not a move this user can make" }),
       { errors: ["NotAllowed"] },
     );
+    // An upload filed out of its project's inbox was scanned, parsed and labelled there:
+    // admit it at its new key and move its label and passages, without parsing it again.
+    const filingInput = {
+      "action": "place",
+      "key.$": "$.key",
+      "to_key.$": "$.to_key",
+      "tenant_id.$": "$.tenant_id",
+      "project_id.$": "$.project_id",
+      "requested_by.$": "$.requested_by",
+    };
+    const admitFiled = new tasks.LambdaInvoke(this, "AdmitFiled", {
+      lambdaFunction: this.admitFn,
+      payload: sfn.TaskInput.fromObject(filingInput),
+      resultSelector: { "document.$": "$.Payload" },
+      resultPath: "$.filed",
+      retryOnServiceExceptions: true,
+    });
+    const labelFiled = new tasks.LambdaInvoke(this, "LabelFiled", {
+      lambdaFunction: this.labelFn,
+      payload: sfn.TaskInput.fromObject({
+        action: "place",
+        "document.$": "$.filed.document",
+        "from_key.$": "$.key",
+        "requested_by.$": "$.requested_by",
+      }),
+      resultPath: sfn.JsonPath.DISCARD,
+      retryOnServiceExceptions: true,
+    });
+    const passagesFiled = new tasks.LambdaInvoke(this, "PassagesFiled", {
+      lambdaFunction: this.chunkFn,
+      payload: sfn.TaskInput.fromObject({ action: "place", "document.$": "$.filed.document", "from_key.$": "$.key" }),
+      resultSelector: { "passages.$": "$.Payload.passages" },
+      resultPath: "$.chunks",
+      retryOnServiceExceptions: true,
+    });
+    // A filing that fails leaves the upload in the inbox, where the person can try again.
+    const filingFailed = new sfn.Fail(this, "FilingFailed", { error: "FilingFailed", cause: "The upload stays in its project's inbox" });
+    for (const task of [admitFiled, labelFiled, passagesFiled]) task.addCatch(filingFailed, { errors: ["States.ALL"] });
+    const filedDirectly = new sfn.Choice(this, "FiledFromInbox")
+      .when(sfn.Condition.booleanEquals("$.moved.document.direct", true), admitFiled.next(labelFiled).next(passagesFiled))
+      .otherwise(new sfn.Pass(this, "CopiedToIntake"));
     const removeFromOldPlace = new tasks.LambdaInvoke(this, "RemoveFromOldPlace", {
       lambdaFunction: this.removeFn,
       payload: sfn.TaskInput.fromObject({
@@ -943,6 +989,7 @@ export class CortexKnowledgeStack extends Ew2Stack {
       stateMachineName: cortexMoveStateMachineName(stage),
       definitionBody: sfn.DefinitionBody.fromChainable(
         copyToNewPlace
+          .next(filedDirectly.afterwards())
           .next(removeFromOldPlace)
           .next(indexKnowledge("IndexAfterMove"))
           .next(announce("AnnounceMoved", "DocumentMoved", "$.moved.document")),
@@ -1124,6 +1171,24 @@ export class CortexKnowledgeStack extends Ew2Stack {
         resources: [props.journeysTable.tableArn],
         conditions: {
           "ForAllValues:StringEquals": { "dynamodb:LeadingKeys": [`TENANT#${TENANT_TAG}#PROJECT#${PROJECT_TAG}`] },
+        },
+      }),
+    );
+    // New projects: an organisation admin creates one from its journey (the web checks the
+    // role and writes only PROJECT# items), and its registry, methodology and edition follow
+    // the journey's answers. Only a project item's own attributes, in the session's own
+    // tenant: never a member grant's role or the tenant's status.
+    this.tenantSessionRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "OwnTenantProjectItems",
+        actions: ["dynamodb:PutItem", "dynamodb:UpdateItem"],
+        resources: [props.tenancyTable.tableArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "dynamodb:LeadingKeys": [`TENANT#${TENANT_TAG}`],
+            "dynamodb:Attributes": ["pk", "sk", "name", "registry", "methodology", "edition", "createdBy", "createdAt", "updatedBy", "updatedAt"],
+          },
+          StringEqualsIfExists: { "dynamodb:ReturnValues": "NONE" },
         },
       }),
     );
