@@ -47,43 +47,49 @@ function CapabilityRail({ hidden }: { hidden: boolean }) {
     <nav
       aria-label="Cortex capabilities"
       aria-hidden={hidden || undefined}
-      className={`glass-dark scroll-slim fixed top-[196px] left-5 z-30 hidden max-h-[calc(100vh-290px)] w-52 overflow-y-auto rounded-[22px] p-2.5 transition-opacity duration-300 lg:block ${
-        hidden ? "pointer-events-none opacity-0" : "opacity-100"
+      // Below the header in one column (CortexWorkspace), so a taller header pushes it down.
+      // Each lobe's pins wrap as chips, so all of them fit without scrolling; it scrolls only on a very short screen.
+      className={`glass-dark scroll-slim hidden min-h-0 w-[17rem] shrink overflow-y-auto rounded-[22px] p-3 transition-opacity duration-300 lg:block ${
+        hidden ? "pointer-events-none opacity-0" : "pointer-events-auto opacity-100"
       }`}
     >
-      <div className="grid gap-3">
+      <div className="grid gap-2.5">
         {LOBES.map((lobe) => (
-          <div key={lobe.id} className="grid gap-0.5">
-            <div className="mb-0.5 flex items-center gap-1.5 px-2 text-[10px] font-semibold tracking-[0.16em] text-sand uppercase">
+          <div key={lobe.id} className="grid gap-1">
+            <div className="flex items-center gap-1.5 px-0.5 text-[10px] font-semibold tracking-[0.16em] text-sand uppercase">
               <span className="size-1.5 rounded-full" style={{ background: lobe.glow }} />
               {lobe.name}
             </div>
-            {capabilitiesIn(lobe.id).map((item) => {
-              const active = selected === item.id || hovered === item.id;
-              const count = stagedFor(staged, item.id).length;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  tabIndex={hidden ? -1 : 0}
-                  onClick={() => select(item.id)}
-                  onMouseEnter={() => hover(item.id)}
-                  onMouseLeave={() => hover(null)}
-                  onFocus={() => hover(item.id)}
-                  onBlur={() => hover(null)}
-                  className={`flex items-center justify-between rounded-full px-3 py-1.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-calcite ${
-                    active ? "bg-calcite text-earth" : "text-calcite/85 hover:bg-calcite/10 hover:text-calcite"
-                  }`}
-                >
-                  {item.name}
-                  {count > 0 && (
-                    <span className="tabular rounded-full bg-olivine-300/25 px-1.5 text-[10.5px] text-calcite">
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            <div className="flex flex-wrap gap-1">
+              {capabilitiesIn(lobe.id).map((item) => {
+                const active = selected === item.id || hovered === item.id;
+                const count = stagedFor(staged, item.id).length;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    tabIndex={hidden ? -1 : 0}
+                    onClick={() => select(item.id)}
+                    onMouseEnter={() => hover(item.id)}
+                    onMouseLeave={() => hover(null)}
+                    onFocus={() => hover(item.id)}
+                    onBlur={() => hover(null)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-[3px] text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-calcite ${
+                      active
+                        ? "border-calcite bg-calcite text-earth"
+                        : "border-calcite/15 text-calcite/85 hover:border-calcite/30 hover:bg-calcite/10 hover:text-calcite"
+                    }`}
+                  >
+                    {item.name}
+                    {count > 0 && (
+                      <span className={`tabular rounded-full px-1.5 text-[10px] ${active ? "bg-earth/10" : "bg-olivine-300/25 text-calcite"}`}>
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ))}
       </div>
@@ -152,50 +158,48 @@ export function CortexWorkspace({
     <main className="fixed inset-0 overflow-hidden bg-earth text-calcite">
       <BrainScene />
 
-      <header
-        inert={adding}
-        className={`pointer-events-none fixed top-5 left-5 z-30 max-w-[min(22rem,calc(100vw-2.5rem))] transition-opacity duration-300 lg:top-6 lg:left-6 ${
-          adding ? "opacity-0" : "opacity-100"
-        }`}
-      >
-        {backTo ? (
-          <Link
-            href={backTo}
-            className="glass-dark pointer-events-auto mb-3 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold text-calcite transition-colors hover:text-off-white focus-visible:outline-2 focus-visible:outline-calcite"
-          >
-            <ArrowLeft className="size-3.5" />
-            Back to journey
-          </Link>
-        ) : null}
-        <p className="text-[10.5px] font-semibold tracking-[0.2em] text-sand uppercase">
-          MinRV · AI data expert
-        </p>
-        <h1 className="mt-1 text-[30px] leading-none font-semibold tracking-tight text-off-white lg:text-[36px]">
-          Cortex
-        </h1>
-        <p className="mt-2 hidden text-[13.5px] leading-snug text-calcite/85 sm:block">
-          The expert that checks your MRV data. Add documents to teach it; open a pin to see what it holds.
-        </p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <AddToCortexButton />
-          <button
-            type="button"
-            onClick={() => select("core")}
-            className="glass-thumb pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-earth transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-calcite"
-          >
-            <MessageSquareText className="size-3.5 text-serpentine-500" />
-            Ask Cortex
-          </button>
-        </div>
-        {staged.length > 0 && (
-          <p className="glass-dark mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold text-calcite">
-            <span className="size-1.5 rounded-full bg-olivine-300" />
-            <span className="tabular">{staged.length}</span> staged in this browser
+      {/* The header and, below it, the pin list: one column, so they never overlap whatever the header holds. */}
+      <div className="pointer-events-none fixed top-5 bottom-16 left-5 z-30 flex max-w-[min(22rem,calc(100vw-2.5rem))] flex-col items-start gap-5 lg:top-6 lg:left-6">
+        <header inert={adding} className={`shrink-0 transition-opacity duration-300 ${adding ? "opacity-0" : "opacity-100"}`}>
+          {backTo ? (
+            <Link
+              href={backTo}
+              className="glass-dark pointer-events-auto mb-3 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold text-calcite transition-colors hover:text-off-white focus-visible:outline-2 focus-visible:outline-calcite"
+            >
+              <ArrowLeft className="size-3.5" />
+              Back to journey
+            </Link>
+          ) : null}
+          <p className="text-[10.5px] font-semibold tracking-[0.2em] text-sand uppercase">
+            MinRV · AI data expert
           </p>
-        )}
-      </header>
+          <h1 className="mt-1 text-[30px] leading-none font-semibold tracking-tight text-off-white lg:text-[36px]">
+            Cortex
+          </h1>
+          <p className="mt-2 hidden text-[13.5px] leading-snug text-calcite/85 sm:block">
+            The expert that checks your MRV data. Add documents to teach it; open a pin to see what it holds.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <AddToCortexButton />
+            <button
+              type="button"
+              onClick={() => select("core")}
+              className="glass-thumb pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-earth transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-calcite"
+            >
+              <MessageSquareText className="size-3.5 text-serpentine-500" />
+              Ask Cortex
+            </button>
+          </div>
+          {staged.length > 0 && (
+            <p className="glass-dark mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold text-calcite">
+              <span className="size-1.5 rounded-full bg-olivine-300" />
+              <span className="tabular">{staged.length}</span> staged in this browser
+            </p>
+          )}
+        </header>
 
-      <CapabilityRail hidden={panelOpen || adding} />
+        <CapabilityRail hidden={panelOpen || adding} />
+      </div>
 
       <p
         className={`pointer-events-none fixed bottom-7 left-6 z-30 hidden text-[11.5px] text-sand transition-opacity lg:block ${

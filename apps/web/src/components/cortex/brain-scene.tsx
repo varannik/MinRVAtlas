@@ -45,6 +45,8 @@ const DRAG_SLOP = 6;
  * below (from 46vh) and the brain rises above it.
  */
 const ADDING_SHARE = 0.5;
+/** The pin menu's right edge on a wide screen, in px (cortex-workspace.tsx: 17rem from 1.5rem), and a margin. */
+const MENU_CLEAR_PX = 24 + 272 + 20;
 const ADDING_NARROW = { scale: 0.5, rise: 0.48 } as const;
 /** Where an upload's spark sets off, in normalised screen coordinates: the sheet's right edge, or its top edge. */
 const SPARK_START_NDC = { wideX: 0.02, narrowY: 0.1 } as const;
@@ -708,6 +710,13 @@ function Rig({
     } else if (open) {
       targetScale = 0.72;
       targetY = halfH * 0.42;
+    } else if (wide) {
+      // The pin menu is on the left: the brain moves right only as far as its pins need to clear it.
+      const menuEdge = (MENU_CLEAR_PX / size.width) * 2 - 1;
+      const reach = (PIN_RADIUS + 0.25) / halfW;
+      const centre = Math.max(0, menuEdge + reach);
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      targetShift = -centre * tanHalf * aspect * camera.getFilmWidth();
     }
     group.scale.setScalar(THREE.MathUtils.damp(group.scale.x, targetScale, 3, d));
     group.position.x = THREE.MathUtils.damp(group.position.x, 0, 3, d);
