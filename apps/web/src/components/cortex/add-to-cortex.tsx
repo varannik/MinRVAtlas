@@ -4,19 +4,20 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { FilePlus2, FolderInput, ScanSearch, Upload, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
-import { isCapabilityId } from "@/lib/cortex/capabilities";
+import { isCapabilityId, type CapabilityId } from "@/lib/cortex/capabilities";
 import { INBOX, MAX_UPLOAD_BYTES, UPLOAD_FORMATS, UPLOAD_TYPES, type CortexDocument, type FilingPlace } from "@/lib/cortex/uploads";
 import { useCortex } from "@/store/cortex-store";
 import { ProjectPicker, noProjectReason, readJson, useCortexProject } from "./cortex-projects";
-import { DocumentInbox } from "./document-intake";
+import { DocumentInbox, type ShownPlace } from "./document-intake";
 
 /**
  * "Add to Cortex": documents come into Cortex as a whole, not onto one pin. The page
  * fades, a sheet takes the left half (below the brain on a narrow screen) and the
- * brain sits beside it, drawing each document going in: a spark into the core once uploaded, the core lit while Cortex scans and reads
- * it, then a spark out to the pin it is filed on (brain-scene.tsx). Uploads wait in
- * the project's inbox, out of search, until a person files them where Cortex suggests
- * or somewhere else.
+ * brain sits beside it: the core lit while Cortex scans and reads a document, a spark
+ * into the core once it is read and waits to be filed, then a spark out to the pin it
+ * is filed on (brain-scene.tsx). A file Cortex already has is not added again: the
+ * sheet says where it is and that pin lights up. Uploads wait in the project's inbox,
+ * out of search, until a person files them where Cortex suggests or somewhere else.
  */
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -121,7 +122,7 @@ export function AddToCortex() {
   const flow = useCortex((state) => state.flow);
   const setReading = useCortex((state) => state.setReading);
   const hover = useCortex((state) => state.hover);
-  const select = useCortex((state) => state.select);
+  const showPin = useCortex((state) => state.showPin);
   const reading = useCortex((state) => state.reading);
   const { reply, error, project, note, setProject } = useCortexProject();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -151,13 +152,10 @@ export function AddToCortex() {
     },
     [flow],
   );
-  const onShow = useCallback(
-    (to: FilingPlace) => {
-      setAdding(false);
-      if (isCapabilityId(to.pin)) select(to.pin);
-    },
-    [setAdding, select],
-  );
+  const onShow = useCallback((place: ShownPlace) => showPin(place.pin, place.scope), [showPin]);
+  // A document is drawn going into the core once Cortex has read it, ready to be filed.
+  const onRead = useCallback(() => flow("in"), [flow]);
+  const onFound = useCallback((pin: CapabilityId) => flow("here", pin), [flow]);
 
   const why = reply ? noProjectReason(reply, project) : null;
   const canAdd = Boolean(reply && !why && project && reply.canUpload);
@@ -192,7 +190,8 @@ export function AddToCortex() {
           canShare={reply.canShare}
           renderDropzone={(onFiles) => <Dropzone over={over} disabled={!reply.canUpload} onFiles={onFiles} />}
           takeRef={takeRef}
-          onEntered={() => flow("in")}
+          onRead={onRead}
+          onFound={onFound}
           onFiling={onFiling}
           onBusy={setReading}
           onPreview={onPreview}

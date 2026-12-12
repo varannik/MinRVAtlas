@@ -509,6 +509,25 @@ export function documentPlace(doc: Pick<KnowledgeDocument, "scope" | "pin" | "me
   return pin ? `the ${pin} pin of ${projectName}` : projectName;
 }
 
+/**
+ * Where a document Cortex already has lives, to show it: the pin it is on (registry
+ * documents count as Protocols: they are the registry's rules) and for whom, or the
+ * project's inbox when it still waits to be filed.
+ */
+export function placeOfDocument(key: string): { pin: CapabilityId | null; scope: "shared" | DocumentScope; inbox: boolean } | null {
+  if (sharedPlace(key)) return { pin: "protocols", scope: "shared", inbox: false };
+  const parts = key.split("/");
+  if (parts[0] !== "tenants") return null;
+  const where =
+    parts[2] === "tenant" && parts.length > 4
+      ? { scope: "tenant" as const, pin: parts[3] }
+      : parts[2] === "projects" && parts.length > 5
+        ? { scope: "project" as const, pin: parts[4] }
+        : null;
+  if (!where) return null;
+  return { scope: where.scope, pin: isCapabilityId(where.pin) ? where.pin : null, inbox: where.scope === "project" && where.pin === INBOX };
+}
+
 /** Where a document key is, in words (documentPlace for a key alone). */
 export function placeOfKey(key: string, projectName: string): string {
   const shared = sharedPlace(key);

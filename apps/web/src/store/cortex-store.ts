@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import type { AskSource } from "@/lib/cortex/ask";
 import type { CapabilityId, IntakeKind } from "@/lib/cortex/capabilities";
+import type { DocumentScope } from "@/lib/cortex/uploads";
 
 /** One question to Cortex and its answer as it streams in. */
 export interface ChatTurn {
@@ -44,12 +45,13 @@ export interface StagedItem {
 type Focus = CapabilityId | "core" | null;
 
 /**
- * A document on its way, for the brain to draw: into the core once uploaded ("in"),
- * or out to the pin it was filed on ("out"). Gone a few seconds later.
+ * A document for the brain to draw: going into the core once Cortex has read it ("in"),
+ * out to the pin it was filed on ("out"), or found already on a pin ("here", an upload
+ * Cortex has already). Gone a few seconds later.
  */
 export interface Flow {
   id: string;
-  kind: "in" | "out";
+  kind: "in" | "out" | "here";
   pin?: CapabilityId;
   /** performance.now() when it set off. */
   at: number;
@@ -75,6 +77,10 @@ type CortexState = {
   /** Opened from a practice journey: no Cortex project until the person picks one. */
   fromPractice: boolean;
   select: (focus: Focus) => void;
+  /** Whose documents an opened pin lists first: set when a document was shown there for every project. */
+  shownScope: DocumentScope;
+  /** Close Add to Cortex and open a pin (or the core) on the documents of `scope`. */
+  showPin: (focus: CapabilityId | "core", scope: DocumentScope) => void;
   /** "Add to Cortex" is open: the page fades and documents go in through it. */
   adding: boolean;
   setAdding: (open: boolean) => void;
@@ -148,7 +154,9 @@ export const useCortex = create<CortexState>()(
       },
       projectId: null,
       fromPractice: false,
-      select: (focus) => set({ selected: focus }),
+      select: (focus) => set({ selected: focus, shownScope: "project" }),
+      shownScope: "project",
+      showPin: (focus, scope) => set({ adding: false, reading: false, hovered: null, selected: focus, shownScope: scope }),
       // Opening closes any pin's panel: the brain takes the documents in.
       adding: false,
       setAdding: (open) => set(open ? { adding: true, selected: null, hovered: null } : { adding: false, reading: false, hovered: null }),

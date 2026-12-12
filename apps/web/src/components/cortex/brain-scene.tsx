@@ -48,9 +48,13 @@ const ADDING_SHARE = 0.5;
 const ADDING_NARROW = { scale: 0.5, rise: 0.48 } as const;
 /** Where an upload's spark sets off, in normalised screen coordinates: the sheet's right edge, or its top edge. */
 const SPARK_START_NDC = { wideX: 0.02, narrowY: 0.1 } as const;
-const SPARK_IN_MS = 1500;
-const SPARK_OUT_MS = 1100;
-const SPARK_TRAIL = 9;
+const SPARK_IN_MS = 2000;
+const SPARK_OUT_MS = 1200;
+const SPARK_TRAIL = 12;
+/** Spacing of the tail, as a share of the path. */
+const SPARK_GAP = 0.035;
+/** The ring round the core when a document goes in. */
+const CORE_RIPPLE_MS = 1000;
 const SPARK_IN_COLOR = "#FFF8D6";
 
 type Control = {
@@ -289,10 +293,9 @@ function Pin({ capability }: { capability: Capability }) {
   const panelOpen = useCortex((state) => state.selected !== null);
   // Adding to Cortex: the pin a document was just filed on lights up and keeps its label.
   const adding = useCortex((state) => state.adding);
-  const litAt = useCortex(
-    (state) => state.flows.findLast((flow) => flow.kind === "out" && flow.pin === capability.id)?.at ?? null,
-  );
-  const lit = litAt !== null;
+  // Filed on it ("out", once its spark arrives) or found on it ("here", at once).
+  const litFlow = useCortex((state) => state.flows.findLast((flow) => flow.kind !== "in" && flow.pin === capability.id) ?? null);
+  const lit = litFlow !== null;
   const rippleRef = useRef<THREE.Mesh>(null);
   const select = useCortex((state) => state.select);
   const hover = useCortex((state) => state.hover);
@@ -337,7 +340,8 @@ function Pin({ capability }: { capability: Capability }) {
     // A ripple where a filed document lands, once its spark arrives.
     const ripple = rippleRef.current;
     if (ripple) {
-      const since = litAt === null ? -1 : (performance.now() - litAt - SPARK_OUT_MS) / 1400;
+      const delay = litFlow?.kind === "out" ? SPARK_OUT_MS : 0;
+      const since = litFlow === null ? -1 : (performance.now() - litFlow.at - delay) / 1400;
       ripple.visible = since >= 0 && since <= 1;
       if (ripple.visible) {
         ripple.scale.setScalar(1 + since * 3.2);
@@ -466,20 +470,30 @@ function easeOut(t: number): number {
 }
 
 /**
- * One document as a spark with a tail: from the sheet below up into the core once
- * uploaded, or from the core out along its pin's filament once filed there.
+ * One document as a spark with a tail: from the sheet into the core once Cortex has
+ * read it, with a ring round the core as it goes in; or from the core out along its
+ * pin's filament once filed there.
  */
 function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THREE.Group | null> }) {
   const groupRef = useRef<THREE.Group>(null);
   const partsRef = useRef<(THREE.Mesh | null)[]>([]);
+  const rippleRef = useRef<THREE.Mesh>(null);
   const color = useMemo(() => {
     const capability = flow.pin ? CAPABILITY_BY_ID[flow.pin] : null;
     return flow.kind === "out" && capability ? LOBE_BY_ID[capability.lobe].glow : SPARK_IN_COLOR;
   }, [flow.kind, flow.pin]);
-  // Uploads arc in from either side, so several at once do not draw one line.
+  // Documents arc in from either side, so several at once do not draw one line.
   const side = useMemo(() => (flow.id.charCodeAt(0) % 2 === 0 ? 1 : -1) * (0.7 + (flow.id.charCodeAt(1) % 5) * 0.12), [flow.id]);
   const v = useMemo(
-    () => ({ start: new THREE.Vector3(), end: new THREE.Vector3(), bend: new THREE.Vector3(), at: new THREE.Vector3(), ray: new THREE.Vector3(), scale: new THREE.Vector3() }),
+    () => ({
+      start: new THREE.Vector3(),
+      end: new THREE.Vector3(),
+      bend: new THREE.Vector3(),
+      at: new THREE.Vector3(),
+      ray: new THREE.Vector3(),
+      core: new THREE.Vector3(),
+      scale: new THREE.Vector3(),
+    }),
     [],
   );
 
@@ -487,26 +501,30 @@ function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THRE
     const group = groupRef.current;
     const brain = brainRef.current;
     if (!group || !brain) return;
+    const elapsed = performance.now() - flow.at;
     const duration = flow.kind === "in" ? SPARK_IN_MS : SPARK_OUT_MS;
-    const head = (performance.now() - flow.at) / duration;
-    const tail = SPARK_TRAIL * 0.045;
-    if (head > 1 + tail) {
+    const head = elapsed / duration;
+    // The ring starts as the spark goes through the core's face, a little before its path ends inside.
+    const rippling = flow.kind === "in" ? (elapsed - duration * 0.8) / CORE_RIPPLE_MS : -1;
+    if (head > 1 + SPARK_TRAIL * SPARK_GAP && !(rippling >= 0 && rippling <= 1)) {
       group.visible = false;
       return;
     }
     group.visible = true;
+    const camera = state.camera;
     brain.getWorldScale(v.scale);
+    brain.getWorldPosition(v.core);
+    const coreRadius = CORE_RADIUS * 1.12 * v.scale.x;
     if (flow.kind === "in") {
       // From the sheet's edge (right on a wide screen, top on a narrow one), a little
-      // in front of the brain, into the core.
-      const camera = state.camera;
+      // in front of the brain, to the near face of the core, where it goes in.
       const wide = state.size.width >= 1024;
       if (wide) v.ray.set(SPARK_START_NDC.wideX, side * 0.14, 0.5);
       else v.ray.set(side * 0.16, SPARK_START_NDC.narrowY, 0.5);
       v.ray.unproject(camera).sub(camera.position).normalize();
       const t = (2 - camera.position.z) / v.ray.z;
       v.start.copy(camera.position).addScaledVector(v.ray, t);
-      brain.getWorldPosition(v.end);
+      v.end.copy(camera.position).sub(v.core).normalize().multiplyScalar(coreRadius * 0.8).add(v.core);
       if (wide) v.bend.set((v.start.x + v.end.x) / 2, v.start.y + side * 1.3, 1.4);
       else v.bend.set(v.start.x + side * 1.4, (v.start.y + v.end.y) / 2, 1.4);
     } else if (flow.pin) {
@@ -519,7 +537,7 @@ function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THRE
     }
     partsRef.current.forEach((part, index) => {
       if (!part) return;
-      const raw = head - index * 0.045;
+      const raw = head - index * SPARK_GAP;
       if (raw < 0 || raw > 1) {
         part.visible = false;
         return;
@@ -537,10 +555,19 @@ function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THRE
       part.visible = true;
       part.position.copy(v.at);
       const fade = 1 - index / SPARK_TRAIL;
-      // Smaller as it reaches a shrunken brain.
-      part.scale.setScalar(fade * (0.6 + 0.4 * Math.max(v.scale.x, 0.4)) * (1 - 0.35 * (flow.kind === "in" ? t : 0)));
-      (part.material as THREE.MeshBasicMaterial).opacity = index === 0 ? 1 : fade * 0.7;
+      part.scale.setScalar(fade * (0.65 + 0.35 * Math.max(v.scale.x, 0.4)) * (flow.kind === "in" ? 1 - 0.25 * t : 1));
+      (part.material as THREE.MeshBasicMaterial).opacity = index === 0 ? 1 : fade * 0.75;
     });
+    const ripple = rippleRef.current;
+    if (ripple) {
+      ripple.visible = rippling >= 0 && rippling <= 1;
+      if (ripple.visible) {
+        ripple.position.copy(v.core);
+        ripple.quaternion.copy(camera.quaternion);
+        ripple.scale.setScalar(coreRadius * (1 + rippling * 0.9));
+        (ripple.material as THREE.MeshBasicMaterial).opacity = (1 - rippling) * 0.85;
+      }
+    }
   });
 
   return (
@@ -554,17 +581,23 @@ function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THRE
           visible={false}
           raycast={() => null}
         >
-          <sphereGeometry args={[index === 0 ? 0.11 : 0.075, 16, 16]} />
+          <sphereGeometry args={[index === 0 ? 0.17 : 0.11, 20, 20]} />
           <meshBasicMaterial color={color} transparent depthWrite={false} toneMapped={false} />
           {/* A soft glow round the head. */}
           {index === 0 && (
             <mesh raycast={() => null}>
-              <sphereGeometry args={[0.26, 20, 20]} />
+              <sphereGeometry args={[0.4, 24, 24]} />
               <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
             </mesh>
           )}
         </mesh>
       ))}
+      {flow.kind === "in" && (
+        <mesh ref={rippleRef} visible={false} raycast={() => null}>
+          <ringGeometry args={[1, 1.07, 96]} />
+          <meshBasicMaterial color={color} transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -575,7 +608,7 @@ function Flows({ brainRef, reduced }: { brainRef: MutableRefObject<THREE.Group |
   if (reduced) return null;
   return (
     <>
-      {flows.map((flow) => (
+      {flows.filter((flow) => flow.kind !== "here").map((flow) => (
         <Spark key={flow.id} flow={flow} brainRef={brainRef} />
       ))}
     </>
@@ -596,9 +629,9 @@ function Rig({
   const selected = useCortex((state) => state.selected);
   const hovered = useCortex((state) => state.hovered);
   const adding = useCortex((state) => state.adding);
-  // The pin the latest document was filed on, with the flow's id so each filing turns to it.
+  // The pin the latest document was filed on or found on, with the flow's id so each one turns to it.
   const filedOn = useCortex((state) => {
-    const last = state.flows.findLast((flow) => flow.kind === "out" && flow.pin);
+    const last = state.flows.findLast((flow) => flow.kind !== "in" && flow.pin);
     return last ? `${last.id}|${last.pin}` : null;
   });
 

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUpRight, CircleAlert, CircleCheck, CirclePause, FileText, FilePlus2, FolderInput, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
 
-import { CAPABILITY_BY_ID, LOBE_BY_ID, isCapabilityId, type Capability, type Lobe } from "@/lib/cortex/capabilities";
+import { CAPABILITY_BY_ID, LOBE_BY_ID, isCapabilityId, type Capability, type CapabilityId, type Lobe } from "@/lib/cortex/capabilities";
 import {
   INBOX,
   KIND_PHRASE,
@@ -13,6 +13,7 @@ import {
   inboxStage,
   isSettled,
   labelTitle,
+  placeOfDocument,
   placeOfKey,
   uploadProblem,
   ORGANISATION_PINS,
@@ -53,6 +54,14 @@ interface InFlight {
   /** Fingerprinting the file and checking Cortex does not have it already. */
   checking?: boolean;
   error?: string;
+  /** Cortex has this very file already: the document it has, not added again. */
+  duplicate?: { key: string; name: string };
+}
+
+/** A place to open from the sheet: a pin on the documents of one owner, or the core (registry documents). */
+export interface ShownPlace {
+  pin: CapabilityId | "core";
+  scope: DocumentScope;
 }
 
 const BUTTON =
@@ -386,7 +395,8 @@ export function DocumentInbox({
   canRemove,
   canShare,
   renderDropzone,
-  onEntered,
+  onRead,
+  onFound,
   onFiling,
   onBusy,
   onPreview,
@@ -398,16 +408,18 @@ export function DocumentInbox({
   canRemove: boolean;
   canShare: boolean;
   renderDropzone: (onFiles: (files: File[]) => void) => React.ReactNode;
-  /** An upload reached Cortex. */
-  onEntered?: () => void;
+  /** An upload sent from here has been read by Cortex: it is in, waiting to be filed. */
+  onRead?: () => void;
+  /** An upload Cortex already has, on this pin. */
+  onFound?: (pin: CapabilityId) => void;
   /** A filing was sent on its way. */
   onFiling?: (to: FilingPlace) => void;
   /** Whether Cortex is taking in, scanning or reading any of them. */
   onBusy?: (busy: boolean) => void;
   /** The pin a filing choice points at, while pointed at. */
   onPreview?: (pin: string | null) => void;
-  /** Open the place a document was filed in. */
-  onShow?: (to: FilingPlace) => void;
+  /** Open the place a document was filed in, or is already in. */
+  onShow?: (place: ShownPlace) => void;
   /** Set to what takes files, for files dropped anywhere around the dropzone. */
   takeRef?: RefObject<((files: File[]) => void) | null>;
 }) {
@@ -446,9 +458,21 @@ export function DocumentInbox({
     setFiled((current) => [...finished.map(([key, entry]) => ({ ...entry, key })), ...current]);
   }, [documents, filing]);
 
+  // Uploads still being scanned or read: each is drawn going into Cortex once Cortex has read it.
+  const unread = useRef(new Set<string>());
+  useEffect(() => {
+    if (!documents) return;
+    const at = new Date();
+    for (const doc of documents) {
+      const stage = inboxStage(doc, at);
+      if (stage === "scanning" || stage === "admitting" || stage === "reading") unread.current.add(doc.key);
+      else if (unread.current.delete(doc.key) && stage === "ready") onRead?.();
+    }
+  }, [documents, onRead]);
+
   const now = new Date();
   const reading =
-    uploads.some((upload) => !upload.error) ||
+    uploads.some((upload) => !upload.error && !upload.duplicate) ||
     (documents ?? []).some((doc) => {
       const stage = inboxStage(doc, now);
       return stage === "scanning" || stage === "admitting" || stage === "reading";
@@ -474,18 +498,27 @@ export function DocumentInbox({
     setUploads((current) => [...current, { id, name: file.name, progress: 0, checking: true }]);
     try {
       const sha256 = await sha256Of(file);
-      const form = await readJson<UploadForm>(
-        await fetch("/api/cortex/uploads", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ projectId: project.id, pin: INBOX, fileName: file.name, size: file.size, sha256, scope: "project" }),
-        }),
-      );
+      const response = await fetch("/api/cortex/uploads", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId: project.id, pin: INBOX, fileName: file.name, size: file.size, sha256, scope: "project" }),
+      });
+      if (response.status === 409) {
+        // The very same file is in Cortex already: say where, and light that pin.
+        const refusal = (await response.clone().json().catch(() => ({}))) as { reason?: string; key?: string; name?: string };
+        if (refusal.reason === "duplicate" && refusal.key) {
+          progress(id, { checking: false, duplicate: { key: refusal.key, name: refusal.name ?? file.name } });
+          const place = placeOfDocument(refusal.key);
+          if (place?.pin && !place.inbox) onFound?.(place.pin);
+          return;
+        }
+      }
+      const form = await readJson<UploadForm>(response);
       forget(form.key);
       progress(id, { checking: false });
       await postToStorage(form, file, (fraction) => progress(id, { progress: fraction }));
+      unread.current.add(form.key);
       setUploads((current) => current.filter((upload) => upload.id !== id));
-      onEntered?.();
       again();
     } catch (failure) {
       progress(id, { error: (failure as Error).message });
@@ -522,6 +555,9 @@ export function DocumentInbox({
   };
 
   const waiting = documents ?? [];
+  const sending = uploads.filter((upload) => !upload.duplicate);
+  const known = uploads.filter((upload) => upload.duplicate);
+  const dismiss = (id: string) => setUploads((current) => current.filter((item) => item.id !== id));
   return (
     <div className="grid gap-3">
       {renderDropzone(take)}
@@ -535,11 +571,76 @@ export function DocumentInbox({
           {listError}
         </p>
       )}
-      {uploads.length > 0 && (
+      {known.length > 0 && (
+        <div className="grid gap-1.5">
+          <ListHeading title="Already in Cortex" aside="Not added again" />
+          <ul className="grid gap-1.5" aria-live="polite">
+            {known.map((upload) => {
+              const duplicate = upload.duplicate!;
+              const place = placeOfDocument(duplicate.key);
+              const open: ShownPlace | null =
+                !place || place.inbox || !place.pin
+                  ? null
+                  : place.scope === "shared"
+                    ? { pin: "core", scope: "project" }
+                    : { pin: place.pin, scope: place.scope };
+              return (
+                <Row
+                  key={upload.id}
+                  tone={place?.pin ? toneOf(place.pin) : CORTEX_TONE}
+                  name={upload.name}
+                  meta={
+                    !place
+                      ? "Elsewhere in Cortex"
+                      : place.inbox
+                        ? "Waiting to be filed here"
+                        : place.scope === "shared"
+                          ? "Registry documents"
+                          : place.pin
+                            ? filingPlaceName({ pin: place.pin, scope: place.scope })
+                            : "Elsewhere in Cortex"
+                  }
+                  aside={
+                    <span className="flex items-center gap-1.5">
+                      <Chip tone="text-olivine-700" Icon={CircleCheck}>
+                        Already in Cortex
+                      </Chip>
+                      {open && onShow && (
+                        <button
+                          type="button"
+                          onClick={() => onShow(open)}
+                          className={`${BUTTON} inline-flex items-center gap-1 border border-strata-300/80 text-earth hover:bg-white/80`}
+                        >
+                          Open
+                          <ArrowUpRight className="size-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => dismiss(upload.id)}
+                        aria-label={`Dismiss ${upload.name}`}
+                        className="grid size-7 place-items-center rounded-md text-strata-700 transition-colors hover:bg-white/80 hover:text-earth focus-visible:outline-2 focus-visible:outline-olivine-500"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  }
+                >
+                  <p className="text-[11.5px] leading-snug text-strata-700">
+                    Cortex has this file as {duplicate.name}, in {placeOfKey(duplicate.key, project.name)}.{" "}
+                    {place?.inbox ? "It waits to be filed there, so it was not added again." : "It searches it from there, so it was not added again."}
+                  </p>
+                </Row>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {sending.length > 0 && (
         <div className="grid gap-1.5">
           <ListHeading title="Going into Cortex" aside="Fingerprinted, then uploaded" />
           <ul className="grid gap-1.5" aria-live="polite">
-            {uploads.map((upload) => (
+            {sending.map((upload) => (
               <Row
                 key={upload.id}
                 tone={CORTEX_TONE}
@@ -552,7 +653,7 @@ export function DocumentInbox({
                   upload.error ? (
                     <button
                       type="button"
-                      onClick={() => setUploads((current) => current.filter((item) => item.id !== upload.id))}
+                      onClick={() => dismiss(upload.id)}
                       aria-label={`Dismiss ${upload.name}`}
                       className="grid size-7 place-items-center rounded-md text-strata-700 transition-colors hover:bg-white/80 hover:text-earth focus-visible:outline-2 focus-visible:outline-olivine-500"
                     >
@@ -619,7 +720,7 @@ export function DocumentInbox({
                     {onShow && (
                       <button
                         type="button"
-                        onClick={() => onShow(entry.to)}
+                        onClick={() => onShow({ pin: entry.to.pin, scope: entry.to.scope })}
                         className={`${BUTTON} inline-flex items-center gap-1 border border-strata-300/80 text-earth hover:bg-white/80`}
                       >
                         Open
@@ -808,8 +909,10 @@ function AddDocuments({ lobe, canUpload }: { lobe: Lobe; canUpload: boolean }) {
  */
 export function DocumentIntake({ capability, lobe }: { capability: Capability; lobe: Lobe }) {
   const { reply, error, project, note, setProject } = useCortexProject();
-  const [scope, setScope] = useState<DocumentScope>("project");
   const sharable = ORGANISATION_PINS.has(capability.id);
+  // Opened to show a document filed (or found) for every project: list those first.
+  const shownScope = useCortex((state) => state.shownScope);
+  const [scope, setScope] = useState<DocumentScope>(() => (sharable ? shownScope : "project"));
 
   if (!reply) {
     return (

@@ -15,6 +15,7 @@ import {
   duplicateNotes,
   isHeld,
   parseLabel,
+  placeOfDocument,
   placeOfKey,
   withLabel,
   type DocumentLabel,
@@ -335,6 +336,14 @@ describe("searched more than once", () => {
 
   it("says where a key is", () => {
     assert.equal(placeOfKey("tenants/t1/projects/p1/evidence/a.pdf", "Fujairah"), "the Evidence pin of Fujairah");
+  });
+
+  it("knows the pin and owner of a document Cortex already has, for showing a duplicate there", () => {
+    assert.deepEqual(placeOfDocument("tenants/t1/projects/p1/evidence/a.pdf"), { pin: "evidence", scope: "project", inbox: false });
+    assert.deepEqual(placeOfDocument("tenants/t1/tenant/protocols/a.pdf"), { pin: "protocols", scope: "tenant", inbox: false });
+    assert.deepEqual(placeOfDocument("tenants/t1/projects/p1/inbox/a.pdf"), { pin: null, scope: "project", inbox: true });
+    assert.deepEqual(placeOfDocument("shared/puro/puro-gsc/2024-v5/a.pdf"), { pin: "protocols", scope: "shared", inbox: false });
+    assert.equal(placeOfDocument("elsewhere/a.pdf"), null);
     assert.equal(placeOfKey("shared/puro/any/any/a.pdf", "Fujairah"), "the registry documents (any any)");
   });
 });
