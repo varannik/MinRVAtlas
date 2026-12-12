@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CircleAlert, CircleCheck, CirclePause, FileText, FolderInput, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
+import { useEffect, useState, type RefObject } from "react";
+import { ArrowUpRight, CircleAlert, CircleCheck, CirclePause, FileText, FilePlus2, FolderInput, LoaderCircle, ShieldCheck, Trash2, X } from "lucide-react";
 
-import type { Capability, Lobe } from "@/lib/cortex/capabilities";
+import { CAPABILITY_BY_ID, LOBE_BY_ID, isCapabilityId, type Capability, type Lobe } from "@/lib/cortex/capabilities";
 import {
   INBOX,
   KIND_PHRASE,
@@ -27,15 +27,24 @@ import { ProjectPicker, noProjectReason, readJson, useCortexProject, type Cortex
 import { DocumentAdvice, useDocumentActions } from "./document-advice";
 
 /**
- * Documents for Cortex, for one project. Every upload goes to the project's inbox
- * first, whichever pin it is dropped on: the server signs an upload form with a
- * session scoped to that project, the browser posts the file to S3, and the list
+ * Documents for Cortex, for one project. Every upload goes in through "Add to Cortex"
+ * (add-to-cortex.tsx) to the project's inbox: the server signs an upload form with a
+ * session scoped to that project, the browser posts the file to S3, and the inbox
  * follows it through the malware scan, admission and Cortex's reading. Cortex labels
  * it and suggests where it belongs (which pin, this project or every project); it is
- * not searched until a person files it there, or somewhere else. Below, the pin's own
- * documents, which can be removed, and moved when Cortex suggests another place
- * (document-advice.tsx). Anything Cortex cannot read yet stays staged in this browser.
+ * not searched until a person files it there, or somewhere else. A pin's panel lists
+ * the documents filed on it, which can be removed, and moved when Cortex suggests
+ * another place (document-advice.tsx).
  */
+
+/** The colours a document row is drawn in: its pin's lobe, or Cortex's own. */
+type Tone = Pick<Lobe, "tint" | "ink">;
+
+const CORTEX_TONE: Tone = { tint: "var(--color-serpentine-50)", ink: "var(--color-serpentine-700)" };
+
+function toneOf(pin: string): Tone {
+  return isCapabilityId(pin) ? LOBE_BY_ID[CAPABILITY_BY_ID[pin].lobe] : CORTEX_TONE;
+}
 
 interface InFlight {
   id: string;
@@ -93,13 +102,13 @@ function Chip({ tone, Icon, spin = false, children }: { tone: string; Icon: type
 }
 
 function Row({
-  lobe,
+  tone,
   name,
   meta,
   aside,
   children,
 }: {
-  lobe: Lobe;
+  tone: Tone;
   name: string;
   meta: string;
   aside: React.ReactNode;
@@ -108,7 +117,7 @@ function Row({
   return (
     <li className="grid gap-1.5 rounded-lg border border-strata-300/80 bg-white/75 px-2.5 py-2">
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5">
-        <span className="grid size-7 place-items-center rounded-md" style={{ background: lobe.tint, color: lobe.ink }}>
+        <span className="grid size-7 place-items-center rounded-md" style={{ background: tone.tint, color: tone.ink }}>
           <FileText className="size-3.5" />
         </span>
         <span className="grid min-w-0">
@@ -203,7 +212,6 @@ function suggestionText(doc: CortexDocument, suggested: FilingPlace | null, proj
 
 function InboxRow({
   doc,
-  lobe,
   projectName,
   canUpload,
   canRemove,
@@ -215,9 +223,9 @@ function InboxRow({
   onAskRemove,
   onRemove,
   onKeep,
+  onPreview,
 }: {
   doc: CortexDocument;
-  lobe: Lobe;
   projectName: string;
   canUpload: boolean;
   canRemove: boolean;
@@ -229,6 +237,8 @@ function InboxRow({
   onAskRemove: () => void;
   onRemove: () => void;
   onKeep: () => void;
+  /** The pin a filing choice points at, while pointed at. */
+  onPreview?: (pin: string | null) => void;
 }) {
   const stage = inboxStage(doc, new Date());
   const { suggested, others } = filingChoices(doc.label, { canShare });
@@ -267,7 +277,7 @@ function InboxRow({
 
   return (
     <Row
-      lobe={lobe}
+      tone={suggested ? toneOf(suggested.pin) : CORTEX_TONE}
       name={doc.name}
       meta={removal ? `Not removed: ${removal}` : meta}
       aside={
@@ -286,7 +296,15 @@ function InboxRow({
           {canUpload ? (
             <div className="flex flex-wrap items-center gap-1.5">
               {suggested && (
-                <button type="button" onClick={() => onFile(suggested)} className={`${BUTTON} bg-olivine-800 text-white hover:bg-olivine-900`}>
+                <button
+                  type="button"
+                  onClick={() => onFile(suggested)}
+                  onMouseEnter={() => onPreview?.(suggested.pin)}
+                  onMouseLeave={() => onPreview?.(null)}
+                  onFocus={() => onPreview?.(suggested.pin)}
+                  onBlur={() => onPreview?.(null)}
+                  className={`${BUTTON} bg-olivine-800 text-white hover:bg-olivine-900`}
+                >
                   File in {filingPlaceName(suggested)}
                 </button>
               )}
@@ -340,36 +358,65 @@ function InboxRow({
   );
 }
 
+/** A filing sent on its way: where to, and the document's name for when it has left the inbox. */
+interface Filing {
+  name: string;
+  to: FilingPlace;
+  error?: string;
+}
+
+function ListHeading({ title, aside }: { title: string; aside?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2 pt-1">
+      <span className="text-[11.5px] font-semibold text-earth">{title}</span>
+      {aside && <span className="text-[11px] text-strata-700">{aside}</span>}
+    </div>
+  );
+}
+
 /**
- * The dropzone and the project's uploads waiting to be filed. Shown on every document
- * pin: the inbox is the project's, not the pin's.
+ * A project's inbox, as "Add to Cortex" shows it: the dropzone, uploads going in, the
+ * documents waiting to be filed with Cortex's suggestion, and those filed while it is
+ * open. The callbacks let the brain show it: a document going into the core, Cortex
+ * reading, a document going out to its pin.
  */
-function DocumentInbox({
-  capability,
-  lobe,
+export function DocumentInbox({
   project,
   canUpload,
   canRemove,
   canShare,
   renderDropzone,
-  onFiled,
+  onEntered,
+  onFiling,
+  onBusy,
+  onPreview,
+  onShow,
+  takeRef,
 }: {
-  capability: Capability;
-  lobe: Lobe;
   project: CortexProjectOption;
   canUpload: boolean;
   canRemove: boolean;
   canShare: boolean;
   renderDropzone: (onFiles: (files: File[]) => void) => React.ReactNode;
-  /** A filing finished: the pin lists below may have a new document. */
-  onFiled: () => void;
+  /** An upload reached Cortex. */
+  onEntered?: () => void;
+  /** A filing was sent on its way. */
+  onFiling?: (to: FilingPlace) => void;
+  /** Whether Cortex is taking in, scanning or reading any of them. */
+  onBusy?: (busy: boolean) => void;
+  /** The pin a filing choice points at, while pointed at. */
+  onPreview?: (pin: string | null) => void;
+  /** Open the place a document was filed in. */
+  onShow?: (to: FilingPlace) => void;
+  /** Set to what takes files, for files dropped anywhere around the dropzone. */
+  takeRef?: RefObject<((files: File[]) => void) | null>;
 }) {
-  const stageFiles = useCortex((state) => state.stageFiles);
   const [documents, setDocuments] = useState<CortexDocument[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [uploads, setUploads] = useState<InFlight[]>([]);
   const [kept, setKept] = useState<string[]>([]);
-  const [filing, setFiling] = useState<Record<string, { to: FilingPlace; error?: string }>>({});
+  const [filing, setFiling] = useState<Record<string, Filing>>({});
+  const [filed, setFiled] = useState<(Filing & { key: string })[]>([]);
   const [refresh, setRefresh] = useState(0);
   const again = () => setRefresh((value) => value + 1);
   const { confirm, setConfirm, removing, remove, forget } = useRemovals(project.id, again);
@@ -396,22 +443,28 @@ function DocumentInbox({
     const finished = Object.entries(filing).filter(([key, entry]) => !entry.error && !here.has(key));
     if (finished.length === 0) return;
     setFiling((current) => Object.fromEntries(Object.entries(current).filter(([key]) => here.has(key) || current[key].error)));
-    onFiled();
-  }, [documents, filing, onFiled]);
+    setFiled((current) => [...finished.map(([key, entry]) => ({ ...entry, key })), ...current]);
+  }, [documents, filing]);
 
   const now = new Date();
-  const moving =
+  const reading =
     uploads.some((upload) => !upload.error) ||
-    Object.values(filing).some((entry) => !entry.error) ||
     (documents ?? []).some((doc) => {
       const stage = inboxStage(doc, now);
-      return stage === "scanning" || stage === "admitting" || stage === "reading" || removing[doc.key] === "";
+      return stage === "scanning" || stage === "admitting" || stage === "reading";
     });
+  const moving =
+    reading ||
+    Object.values(filing).some((entry) => !entry.error) ||
+    (documents ?? []).some((doc) => removing[doc.key] === "");
   useEffect(() => {
     if (!moving) return;
     const timer = window.setTimeout(() => setRefresh((value) => value + 1), POLL_MS);
     return () => window.clearTimeout(timer);
   }, [moving, refresh]);
+  useEffect(() => {
+    onBusy?.(reading);
+  }, [reading, onBusy]);
 
   const progress = (id: string, change: Partial<InFlight>) =>
     setUploads((current) => current.map((upload) => (upload.id === id ? { ...upload, ...change } : upload)));
@@ -432,6 +485,7 @@ function DocumentInbox({
       progress(id, { checking: false });
       await postToStorage(form, file, (fraction) => progress(id, { progress: fraction }));
       setUploads((current) => current.filter((upload) => upload.id !== id));
+      onEntered?.();
       again();
     } catch (failure) {
       progress(id, { error: (failure as Error).message });
@@ -442,12 +496,16 @@ function DocumentInbox({
     const readable = canUpload ? files.filter((file) => !uploadProblem(file)) : [];
     const others = files.filter((file) => !readable.includes(file));
     setKept(others.map((file) => `${file.name} (${canUpload ? uploadProblem(file) : "your role can read Cortex but not add to it"})`));
-    if (others.length > 0) stageFiles(capability.id, "document", others);
     for (const file of readable) void send(file);
   };
 
+  useEffect(() => {
+    if (takeRef) takeRef.current = take;
+  });
+
   const file = async (doc: CortexDocument, to: FilingPlace) => {
-    setFiling((current) => ({ ...current, [doc.key]: { to } }));
+    onPreview?.(null);
+    setFiling((current) => ({ ...current, [doc.key]: { name: doc.name, to } }));
     try {
       await readJson(
         await fetch("/api/cortex/documents", {
@@ -456,86 +514,128 @@ function DocumentInbox({
           body: JSON.stringify({ project: project.id, pin: INBOX, name: doc.name, scope: "project", action: "file", toPin: to.pin, toScope: to.scope }),
         }),
       );
+      onFiling?.(to);
       again();
     } catch (failure) {
-      setFiling((current) => ({ ...current, [doc.key]: { to, error: (failure as Error).message } }));
+      setFiling((current) => ({ ...current, [doc.key]: { name: doc.name, to, error: (failure as Error).message } }));
     }
   };
 
   const waiting = documents ?? [];
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
       {renderDropzone(take)}
       {kept.length > 0 && (
-        <p className="text-[11.5px] leading-snug text-strata-700" role="status">
-          Kept in this browser, not sent: {kept.join("; ")}.
+        <p className="text-[11.5px] leading-snug text-signal-rose" role="status">
+          Not sent: {kept.join("; ")}.
         </p>
-      )}
-      {(waiting.length > 0 || uploads.length > 0 || listError) && (
-        <div className="flex items-baseline justify-between gap-2 pt-1">
-          <span className="text-[11.5px] font-semibold text-earth">Waiting to be filed in {project.name}</span>
-          <span className="text-[11px] text-strata-700">Not searched until filed</span>
-        </div>
       )}
       {listError && (
         <p className="text-[11.5px] text-signal-rose" role="alert">
           {listError}
         </p>
       )}
-      <ul className="grid gap-1.5" aria-live="polite">
-        {uploads.map((upload) => (
-          <Row
-            key={upload.id}
-            lobe={lobe}
-            name={upload.name}
-            meta={
-              upload.error ??
-              (upload.checking ? "Checking Cortex does not have it already…" : `Uploading · ${Math.round(upload.progress * 100)}%`)
-            }
-            aside={
-              upload.error ? (
-                <button
-                  type="button"
-                  onClick={() => setUploads((current) => current.filter((item) => item.id !== upload.id))}
-                  aria-label={`Dismiss ${upload.name}`}
-                  className="grid size-7 place-items-center rounded-md text-strata-700 transition-colors hover:bg-white/80 hover:text-earth focus-visible:outline-2 focus-visible:outline-olivine-500"
-                >
-                  <X className="size-3.5" />
-                </button>
-              ) : (
-                <LoaderCircle className="size-3.5 animate-spin text-strata-700" aria-hidden />
-              )
-            }
-          >
-            {!upload.error && (
-              <span className="h-1 overflow-hidden rounded-full bg-strata-300/60">
-                <span
-                  className="block h-full rounded-full transition-[width]"
-                  style={{ width: `${Math.round(upload.progress * 100)}%`, background: lobe.ink }}
-                />
-              </span>
-            )}
-          </Row>
-        ))}
-        {waiting.map((doc) => (
-          <InboxRow
-            key={doc.key}
-            doc={doc}
-            lobe={lobe}
-            projectName={project.name}
-            canUpload={canUpload}
-            canRemove={canRemove}
-            canShare={canShare}
-            filing={filing[doc.key]}
-            removal={removing[doc.key]}
-            confirming={confirm === doc.key}
-            onFile={(to) => void file(doc, to)}
-            onAskRemove={() => setConfirm(doc.key)}
-            onRemove={() => void remove(doc, { pin: INBOX, scope: "project" })}
-            onKeep={() => setConfirm(null)}
-          />
-        ))}
-      </ul>
+      {uploads.length > 0 && (
+        <div className="grid gap-1.5">
+          <ListHeading title="Going into Cortex" aside="Fingerprinted, then uploaded" />
+          <ul className="grid gap-1.5" aria-live="polite">
+            {uploads.map((upload) => (
+              <Row
+                key={upload.id}
+                tone={CORTEX_TONE}
+                name={upload.name}
+                meta={
+                  upload.error ??
+                  (upload.checking ? "Checking Cortex does not have it already…" : `Uploading · ${Math.round(upload.progress * 100)}%`)
+                }
+                aside={
+                  upload.error ? (
+                    <button
+                      type="button"
+                      onClick={() => setUploads((current) => current.filter((item) => item.id !== upload.id))}
+                      aria-label={`Dismiss ${upload.name}`}
+                      className="grid size-7 place-items-center rounded-md text-strata-700 transition-colors hover:bg-white/80 hover:text-earth focus-visible:outline-2 focus-visible:outline-olivine-500"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  ) : (
+                    <LoaderCircle className="size-3.5 animate-spin text-strata-700" aria-hidden />
+                  )
+                }
+              >
+                {!upload.error && (
+                  <span className="h-1 overflow-hidden rounded-full bg-strata-300/60">
+                    <span
+                      className="block h-full rounded-full bg-serpentine-500 transition-[width]"
+                      style={{ width: `${Math.round(upload.progress * 100)}%` }}
+                    />
+                  </span>
+                )}
+              </Row>
+            ))}
+          </ul>
+        </div>
+      )}
+      {waiting.length > 0 && (
+        <div className="grid gap-1.5">
+          <ListHeading title={`Waiting to be filed in ${project.name}`} aside="Not searched until filed" />
+          <ul className="grid gap-1.5" aria-live="polite">
+            {waiting.map((doc) => (
+              <InboxRow
+                key={doc.key}
+                doc={doc}
+                projectName={project.name}
+                canUpload={canUpload}
+                canRemove={canRemove}
+                canShare={canShare}
+                filing={filing[doc.key]}
+                removal={removing[doc.key]}
+                confirming={confirm === doc.key}
+                onFile={(to) => void file(doc, to)}
+                onAskRemove={() => setConfirm(doc.key)}
+                onRemove={() => void remove(doc, { pin: INBOX, scope: "project" })}
+                onKeep={() => setConfirm(null)}
+                onPreview={onPreview}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+      {filed.length > 0 && (
+        <div className="grid gap-1.5">
+          <ListHeading title="Filed just now" aside="Searched from there in a few minutes" />
+          <ul className="grid gap-1.5" aria-live="polite">
+            {filed.map((entry) => (
+              <Row
+                key={entry.key}
+                tone={toneOf(entry.to.pin)}
+                name={entry.name}
+                meta={`Filed in ${filingPlaceName(entry.to)}`}
+                aside={
+                  <span className="flex items-center gap-1.5">
+                    <Chip tone="text-olivine-700" Icon={CircleCheck}>
+                      Filed
+                    </Chip>
+                    {onShow && (
+                      <button
+                        type="button"
+                        onClick={() => onShow(entry.to)}
+                        className={`${BUTTON} inline-flex items-center gap-1 border border-strata-300/80 text-earth hover:bg-white/80`}
+                      >
+                        Open
+                        <ArrowUpRight className="size-3" />
+                      </button>
+                    )}
+                  </span>
+                }
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+      {documents && waiting.length === 0 && uploads.length === 0 && filed.length === 0 && (
+        <p className="text-center text-[12px] text-strata-700">Nothing is waiting to be filed in {project.name}.</p>
+      )}
     </div>
   );
 }
@@ -556,7 +656,6 @@ function PinDocuments({
   canRemove,
   canUpload,
   canShare,
-  refreshKey,
 }: {
   capability: Capability;
   lobe: Lobe;
@@ -569,8 +668,6 @@ function PinDocuments({
   canUpload: boolean;
   /** May give documents to every project (moves there need it too). */
   canShare: boolean;
-  /** Bumped when a filing out of the inbox finished. */
-  refreshKey: number;
 }) {
   const [documents, setDocuments] = useState<CortexDocument[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -591,7 +688,7 @@ function PinDocuments({
         if (!controller.signal.aborted) setListError(failure.message);
       });
     return () => controller.abort();
-  }, [capability.id, projectId, scope, refresh, refreshKey]);
+  }, [capability.id, projectId, scope, refresh]);
 
   const { acting, act, pending } = useDocumentActions(documents, again);
   const moving = pending || (documents ?? []).some((doc) => !isSettled(doc.status) || removing[doc.key] === "");
@@ -630,7 +727,7 @@ function PinDocuments({
           return (
             <Row
               key={doc.key}
-              lobe={lobe}
+              tone={lobe}
               name={doc.name}
               meta={
                 removal
@@ -677,52 +774,58 @@ function PinDocuments({
   );
 }
 
+/** The way in from a pin: documents are added to Cortex as a whole, not to one pin. */
+function AddDocuments({ lobe, canUpload }: { lobe: Lobe; canUpload: boolean }) {
+  const setAdding = useCortex((state) => state.setAdding);
+  if (!canUpload) {
+    return <p className="text-[11.5px] leading-snug text-strata-700">Your role can read Cortex but not add to it.</p>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setAdding(true)}
+      className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-dashed border-strata-300 bg-white/60 px-4 py-3 text-left transition-colors hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2"
+      style={{ outlineColor: lobe.ink }}
+    >
+      <span className="grid size-8 place-items-center rounded-lg" style={{ background: lobe.tint, color: lobe.ink }}>
+        <FilePlus2 className="size-4" />
+      </span>
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-[13px] font-semibold text-earth">Add documents to Cortex</span>
+        <span className="text-[12px] leading-snug text-strata-700">
+          Cortex reads each one and suggests where it belongs, on this pin or another. You file it there.
+        </span>
+      </span>
+      <ArrowUpRight className="size-4 text-strata-700 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+    </button>
+  );
+}
+
 /**
- * The document intake of a pin, wired to Cortex when this deployment has it: the
- * project, its inbox (uploads waiting to be filed), and what is filed on this pin.
- * Without Cortex (or a project), files stay staged in this browser as before.
+ * The documents of a pin, from Cortex when this deployment has it: the project, the
+ * way to add documents (Add to Cortex, for the whole of Cortex), and what is filed on
+ * this pin, for the project or for every project.
  */
-export function DocumentIntake({
-  capability,
-  lobe,
-  renderDropzone,
-}: {
-  capability: Capability;
-  lobe: Lobe;
-  renderDropzone: (onFiles: (files: File[]) => void) => React.ReactNode;
-}) {
+export function DocumentIntake({ capability, lobe }: { capability: Capability; lobe: Lobe }) {
   const { reply, error, project, note, setProject } = useCortexProject();
-  const stageFiles = useCortex((state) => state.stageFiles);
   const [scope, setScope] = useState<DocumentScope>("project");
-  const [filed, setFiled] = useState(0);
-  const stageLocally = (files: File[]) => stageFiles(capability.id, "document", files);
   const sharable = ORGANISATION_PINS.has(capability.id);
 
   if (!reply) {
     return (
-      <div className="grid gap-1.5">
-        {renderDropzone(stageLocally)}
-        <p className="text-[11.5px] text-strata-700">
-          {error ? `Cortex is unavailable (${error}). Files stay in this browser.` : "Connecting to Cortex…"}
-        </p>
-      </div>
+      <p className="text-[11.5px] text-strata-700">{error ? `Cortex is unavailable (${error}).` : "Connecting to Cortex…"}</p>
     );
   }
   const why = noProjectReason(reply, project);
   if (why) {
-    return (
-      <div className="grid gap-1.5">
-        {renderDropzone(stageLocally)}
-        <p className="text-[11.5px] text-strata-700">{why} Files stay in this browser.</p>
-      </div>
-    );
+    return <p className="text-[11.5px] text-strata-700">{why}</p>;
   }
   if (!project) {
     return (
       <div className="grid gap-2">
         <ProjectPicker projects={reply.projects} value="" onChange={setProject} />
         <p className="rounded-xl border border-dashed border-strata-300/80 px-3.5 py-3 text-[12px] leading-snug text-strata-700">
-          {note ?? "Choose a project to give Cortex its documents."}
+          {note ?? "Choose a project to see its documents."}
         </p>
       </div>
     );
@@ -732,17 +835,7 @@ export function DocumentIntake({
   return (
     <div className="grid gap-2.5">
       <ProjectPicker projects={reply.projects} value={project.id} onChange={setProject} />
-      <DocumentInbox
-        key={`inbox:${project.id}`}
-        capability={capability}
-        lobe={lobe}
-        project={project}
-        canUpload={reply.canUpload}
-        canRemove={reply.canRemove}
-        canShare={reply.canShare}
-        renderDropzone={renderDropzone}
-        onFiled={() => setFiled((value) => value + 1)}
-      />
+      <AddDocuments lobe={lobe} canUpload={reply.canUpload} />
       {sharable && (
         <div className="grid gap-1 pt-1">
           <span className="text-[11.5px] font-medium text-strata-700">Show what is filed for</span>
@@ -785,7 +878,6 @@ export function DocumentIntake({
         canUpload={forOrganisation ? reply.canShare : reply.canUpload}
         canRemove={forOrganisation ? reply.canShare && reply.canRemove : reply.canRemove}
         canShare={reply.canShare}
-        refreshKey={filed}
       />
     </div>
   );

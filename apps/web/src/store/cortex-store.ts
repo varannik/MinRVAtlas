@@ -43,6 +43,21 @@ export interface StagedItem {
 
 type Focus = CapabilityId | "core" | null;
 
+/**
+ * A document on its way, for the brain to draw: into the core once uploaded ("in"),
+ * or out to the pin it was filed on ("out"). Gone a few seconds later.
+ */
+export interface Flow {
+  id: string;
+  kind: "in" | "out";
+  pin?: CapabilityId;
+  /** performance.now() when it set off. */
+  at: number;
+}
+
+/** How long a flow stays drawn (the spark, then its pin's glow). */
+export const FLOW_MS = 4200;
+
 type CortexState = {
   selected: Focus;
   hovered: Focus;
@@ -60,6 +75,14 @@ type CortexState = {
   /** Opened from a practice journey: no Cortex project until the person picks one. */
   fromPractice: boolean;
   select: (focus: Focus) => void;
+  /** "Add to Cortex" is open: the page fades and documents go in through it. */
+  adding: boolean;
+  setAdding: (open: boolean) => void;
+  flows: Flow[];
+  flow: (kind: Flow["kind"], pin?: CapabilityId) => void;
+  /** Cortex is scanning or reading uploads: the core works. */
+  reading: boolean;
+  setReading: (reading: boolean) => void;
   setProject: (projectId: string) => void;
   /** Where Cortex was opened from: a project's journey, a practice journey, or neither. */
   openedFrom: (projectId: string | null, practice: boolean) => void;
@@ -126,6 +149,20 @@ export const useCortex = create<CortexState>()(
       projectId: null,
       fromPractice: false,
       select: (focus) => set({ selected: focus }),
+      // Opening closes any pin's panel: the brain takes the documents in.
+      adding: false,
+      setAdding: (open) => set(open ? { adding: true, selected: null, hovered: null } : { adding: false, reading: false, hovered: null }),
+      flows: [],
+      flow: (kind, pin) => {
+        const id = newId();
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        set((state) => ({ flows: [...state.flows.filter((item) => now - item.at < FLOW_MS), { id, kind, pin, at: now }] }));
+        setTimeout(() => set((state) => ({ flows: state.flows.filter((item) => item.id !== id) })), FLOW_MS);
+      },
+      reading: false,
+      setReading: (reading) => {
+        if (get().reading !== reading) set({ reading });
+      },
       setProject: (projectId) => set({ projectId, fromPractice: false }),
       openedFrom: (projectId, practice) => set({ projectId, fromPractice: !projectId && practice }),
       hover: (focus) => set({ hovered: focus }),

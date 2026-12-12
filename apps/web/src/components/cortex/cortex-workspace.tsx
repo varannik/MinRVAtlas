@@ -15,6 +15,7 @@ import {
 import { CORTEX_ID } from "@/lib/cortex/uploads";
 import { stagedFor, useCortex } from "@/store/cortex-store";
 import { AppSwitcher } from "../nav/app-switcher";
+import { AddToCortex, AddToCortexButton } from "./add-to-cortex";
 import { CapabilityPanel, CorePanel } from "./capability-panel";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -105,6 +106,8 @@ export function CortexWorkspace({
   const staged = useCortex((state) => state.staged);
   const select = useCortex((state) => state.select);
   const hover = useCortex((state) => state.hover);
+  const adding = useCortex((state) => state.adding);
+  const setAdding = useCortex((state) => state.setAdding);
   const openedFrom = useCortex((state) => state.openedFrom);
   // Opened from a journey: its project is the one every pin works on, until another is picked.
   const [initialProject] = useState(() => (project && CORTEX_ID.test(project) ? project : null));
@@ -128,8 +131,9 @@ export function CortexWorkspace({
     () => () => {
       select(null);
       hover(null);
+      setAdding(false);
     },
-    [select, hover],
+    [select, hover, setAdding],
   );
 
   useEffect(() => {
@@ -148,7 +152,12 @@ export function CortexWorkspace({
     <main className="fixed inset-0 overflow-hidden bg-earth text-calcite">
       <BrainScene />
 
-      <header className="pointer-events-none fixed top-5 left-5 z-30 max-w-[min(22rem,calc(100vw-2.5rem))] lg:top-6 lg:left-6">
+      <header
+        inert={adding}
+        className={`pointer-events-none fixed top-5 left-5 z-30 max-w-[min(22rem,calc(100vw-2.5rem))] transition-opacity duration-300 lg:top-6 lg:left-6 ${
+          adding ? "opacity-0" : "opacity-100"
+        }`}
+      >
         {backTo ? (
           <Link
             href={backTo}
@@ -165,16 +174,19 @@ export function CortexWorkspace({
           Cortex
         </h1>
         <p className="mt-2 hidden text-[13.5px] leading-snug text-calcite/85 sm:block">
-          The expert that checks your MRV data. Open a pin to see what it does and teach it.
+          The expert that checks your MRV data. Add documents to teach it; open a pin to see what it holds.
         </p>
-        <button
-          type="button"
-          onClick={() => select("core")}
-          className="glass-thumb pointer-events-auto mt-3 inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-earth transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-calcite"
-        >
-          <MessageSquareText className="size-3.5 text-serpentine-500" />
-          Ask Cortex
-        </button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <AddToCortexButton />
+          <button
+            type="button"
+            onClick={() => select("core")}
+            className="glass-thumb pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-earth transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-calcite"
+          >
+            <MessageSquareText className="size-3.5 text-serpentine-500" />
+            Ask Cortex
+          </button>
+        </div>
         {staged.length > 0 && (
           <p className="glass-dark mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold text-calcite">
             <span className="size-1.5 rounded-full bg-olivine-300" />
@@ -183,11 +195,11 @@ export function CortexWorkspace({
         )}
       </header>
 
-      <CapabilityRail hidden={panelOpen} />
+      <CapabilityRail hidden={panelOpen || adding} />
 
       <p
         className={`pointer-events-none fixed bottom-7 left-6 z-30 hidden text-[11.5px] text-sand transition-opacity lg:block ${
-          panelOpen ? "opacity-0" : "opacity-100"
+          panelOpen || adding ? "opacity-0" : "opacity-100"
         }`}
       >
         Drag to turn · Click a pin or the core · Esc closes
@@ -210,7 +222,12 @@ export function CortexWorkspace({
         )}
       </AnimatePresence>
 
-      <AppSwitcher active="cortex" />
+      <AnimatePresence>{adding && <AddToCortex />}</AnimatePresence>
+
+      {/* Faded out with the rest of the page while documents are added. */}
+      <div inert={adding} className={`transition-opacity duration-300 ${adding ? "opacity-0" : "opacity-100"}`}>
+        <AppSwitcher active="cortex" />
+      </div>
     </main>
   );
 }

@@ -501,7 +501,7 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
               <div className="flex items-baseline justify-between gap-2">
                 <SectionTitle>Teach Cortex</SectionTitle>
                 <span className="text-[11px] text-strata-700">
-                  {capability.document ? "Documents go to Cortex to be filed · the rest stays in this browser" : "Stays in this browser for now"}
+                  {capability.document ? "Documents: Add to Cortex · the rest stays here" : "Stays in this browser for now"}
                 </span>
               </div>
               {capability.data && (
@@ -513,22 +513,7 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
                 />
               )}
               {capability.document && (
-                <DocumentIntake
-                  capability={capability}
-                  lobe={lobe}
-                  renderDropzone={(onFiles) => (
-                    <Dropzone
-                      intake={{
-                        ...capability.document!,
-                        label: "Add documents",
-                        hint: "Cortex reads each one and suggests where it belongs; you file it there. It is not searched until it is filed.",
-                      }}
-                      kind="document"
-                      lobe={lobe}
-                      onFiles={onFiles}
-                    />
-                  )}
-                />
+                <DocumentIntake capability={capability} lobe={lobe} />
               )}
               {capability.metadata && (
                 <MetadataForm
@@ -555,7 +540,7 @@ export function CapabilityPanel({ capability }: { capability: Capability }) {
               <StagedList capability={capability} lobe={lobe} />
               <p className="text-[11.5px] leading-snug text-strata-700">
                 Listed here, not uploaded yet: the new Cortex backend will take data files and details.
-                {capability.document ? " Documents Cortex can read are sent above." : ""}
+                {capability.document ? " Documents go in through Add to Cortex." : ""}
               </p>
             </section>
 
@@ -691,8 +676,8 @@ export function CorePanel() {
                 ))}
               </dl>
               <p className="text-[11.5px] leading-snug text-strata-700">
-                Documents (PDF and Word) go to Cortex for your project: it reads each one and suggests the pin it
-                belongs on, and you file it. Data files and details are staged here until their backend exists.
+                Documents (PDF and Word) go in through Add to Cortex, at the top: Cortex reads each one and suggests the
+                pin it belongs on, and you file it. Data files and details are staged here until their backend exists.
               </p>
             </section>
 

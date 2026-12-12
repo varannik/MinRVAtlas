@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Billboard, Html, Line } from "@react-three/drei";
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
@@ -8,11 +8,14 @@ import * as THREE from "three";
 
 import {
   CAPABILITIES,
+  CAPABILITY_BY_ID,
   LOBE_BY_ID,
+  isCapabilityId,
   pinDirection,
   type Capability,
+  type CapabilityId,
 } from "@/lib/cortex/capabilities";
-import { useCortex } from "@/store/cortex-store";
+import { useCortex, type Flow } from "@/store/cortex-store";
 import {
   CORE_FRAGMENT,
   CORE_VERTEX,
@@ -36,6 +39,15 @@ const PANEL_SHARE = 2 / 3;
 const SHELL_DENSITY = { around: 30, latStep: 15, minPerBand: 6, lineChance: 0.55, twinChance: 0.2 } as const;
 /** Pointer travel (px) above which a press counts as a drag, not a click. */
 const DRAG_SLOP = 6;
+/** Adding to Cortex: the brain rises above the full-screen sheet (add-to-cortex.tsx, top 46vh). */
+const ADDING_SCALE = { wide: 0.44, narrow: 0.5 } as const;
+const ADDING_RISE = 0.48;
+/** Where an upload's spark sets off: the top edge of that sheet, in normalised screen y. */
+const SPARK_START_NDC_Y = 0.1;
+const SPARK_IN_MS = 1500;
+const SPARK_OUT_MS = 1100;
+const SPARK_TRAIL = 9;
+const SPARK_IN_COLOR = "#FFF8D6";
 
 type Control = {
   yaw: number;
@@ -48,6 +60,15 @@ type Control = {
 function wrapAngle(angle: number): number {
   const twoPi = Math.PI * 2;
   return ((((angle + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
+}
+
+/** Turns the brain so a pin sits in front, a little to the side: a spark to it is seen travelling. */
+function turnTowards(control: Control, pin: CapabilityId) {
+  const [x, y, z] = pinDirection(pin);
+  const yaw = Math.atan2(-x, z) - 1.05;
+  const pitch = Math.atan2(y, Math.hypot(x, z)) * 0.5;
+  control.yaw += wrapAngle(yaw - control.yaw);
+  control.pitch = THREE.MathUtils.clamp(pitch, -0.6, 0.6);
 }
 
 // ── Backdrop ────────────────────────────────────────────────────────────────
@@ -90,7 +111,14 @@ function Core() {
   const meshRef = useRef<THREE.Mesh>(null);
   const coreMaterialRef = useRef<THREE.ShaderMaterial>(null);
   const haloMaterialRef = useRef<THREE.ShaderMaterial>(null);
-  const active = useCortex((state) => state.hovered === "core" || state.selected === "core");
+  // Lit when pointed at, and while it takes documents in and reads them.
+  const active = useCortex(
+    (state) =>
+      state.hovered === "core" ||
+      state.selected === "core" ||
+      state.reading ||
+      state.flows.some((flow) => flow.kind === "in"),
+  );
   const select = useCortex((state) => state.select);
   const hover = useCortex((state) => state.hover);
 
@@ -255,6 +283,13 @@ function Pin({ capability }: { capability: Capability }) {
   );
   // While a panel is open the brain is small: only the open and hovered pins keep a label.
   const panelOpen = useCortex((state) => state.selected !== null);
+  // Adding to Cortex: the pin a document was just filed on lights up and keeps its label.
+  const adding = useCortex((state) => state.adding);
+  const litAt = useCortex(
+    (state) => state.flows.findLast((flow) => flow.kind === "out" && flow.pin === capability.id)?.at ?? null,
+  );
+  const lit = litAt !== null;
+  const rippleRef = useRef<THREE.Mesh>(null);
   const select = useCortex((state) => state.select);
   const hover = useCortex((state) => state.hover);
 
@@ -285,15 +320,26 @@ function Pin({ capability }: { capability: Capability }) {
 
     const label = labelRef.current;
     if (label) {
-      const emphasis = isSelected || isHovered ? 1 : panelOpen ? 0 : quiet ? 0.5 : 0.92;
+      const emphasis = isSelected || isHovered || lit ? 1 : panelOpen ? 0 : adding ? 0.45 : quiet ? 0.5 : 0.92;
       label.style.opacity = emphasis === 0 ? "0" : String(Math.max(0.1, front) * emphasis);
       label.style.pointerEvents = emphasis > 0 && front > 0.35 ? "auto" : "none";
     }
 
     // Pins keep most of their size when the brain shrinks beside the panel.
     const keep = Math.pow(1 / Math.max(scale.x, 0.3), 0.6);
-    const target = (isSelected ? 1.6 : isHovered ? 1.35 : 1) * keep;
+    const target = (isSelected || lit ? 1.6 : isHovered ? 1.35 : 1) * keep;
     group.scale.setScalar(THREE.MathUtils.damp(group.scale.x, target, 8, d));
+
+    // A ripple where a filed document lands, once its spark arrives.
+    const ripple = rippleRef.current;
+    if (ripple) {
+      const since = litAt === null ? -1 : (performance.now() - litAt - SPARK_OUT_MS) / 1400;
+      ripple.visible = since >= 0 && since <= 1;
+      if (ripple.visible) {
+        ripple.scale.setScalar(1 + since * 3.2);
+        (ripple.material as THREE.MeshBasicMaterial).opacity = (1 - since) * 0.9;
+      }
+    }
   });
 
   const onClick = (event: ThreeEvent<MouseEvent>) => {
@@ -350,7 +396,11 @@ function Pin({ capability }: { capability: Capability }) {
               toneMapped={false}
             />
           </mesh>
-          {isSelected && (
+          <mesh ref={rippleRef} visible={false} raycast={() => null}>
+            <ringGeometry args={[0.13, 0.155, 48]} />
+            <meshBasicMaterial color={lobe.glow} transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+          </mesh>
+          {(isSelected || lit) && (
             <mesh raycast={() => null}>
               <ringGeometry args={[0.17, 0.182, 64]} />
               <meshBasicMaterial
@@ -401,18 +451,161 @@ function Pin({ capability }: { capability: Capability }) {
   );
 }
 
+// ── Documents going in and out ──────────────────────────────────────────────
+
+function easeInOut(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function easeOut(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+/**
+ * One document as a spark with a tail: from the sheet below up into the core once
+ * uploaded, or from the core out along its pin's filament once filed there.
+ */
+function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THREE.Group | null> }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const partsRef = useRef<(THREE.Mesh | null)[]>([]);
+  const color = useMemo(() => {
+    const capability = flow.pin ? CAPABILITY_BY_ID[flow.pin] : null;
+    return flow.kind === "out" && capability ? LOBE_BY_ID[capability.lobe].glow : SPARK_IN_COLOR;
+  }, [flow.kind, flow.pin]);
+  // Uploads arc in from either side, so several at once do not draw one line.
+  const side = useMemo(() => (flow.id.charCodeAt(0) % 2 === 0 ? 1 : -1) * (0.7 + (flow.id.charCodeAt(1) % 5) * 0.12), [flow.id]);
+  const v = useMemo(
+    () => ({ start: new THREE.Vector3(), end: new THREE.Vector3(), bend: new THREE.Vector3(), at: new THREE.Vector3(), ray: new THREE.Vector3(), scale: new THREE.Vector3() }),
+    [],
+  );
+
+  useFrame((state) => {
+    const group = groupRef.current;
+    const brain = brainRef.current;
+    if (!group || !brain) return;
+    const duration = flow.kind === "in" ? SPARK_IN_MS : SPARK_OUT_MS;
+    const head = (performance.now() - flow.at) / duration;
+    const tail = SPARK_TRAIL * 0.045;
+    if (head > 1 + tail) {
+      group.visible = false;
+      return;
+    }
+    group.visible = true;
+    brain.getWorldScale(v.scale);
+    if (flow.kind === "in") {
+      // From the sheet's top edge, a little in front of the brain, into the core.
+      const camera = state.camera;
+      v.ray.set(side * 0.16, SPARK_START_NDC_Y, 0.5).unproject(camera).sub(camera.position).normalize();
+      const t = (2 - camera.position.z) / v.ray.z;
+      v.start.copy(camera.position).addScaledVector(v.ray, t);
+      brain.getWorldPosition(v.end);
+      v.bend.set(v.start.x + side * 1.4, (v.start.y + v.end.y) / 2, 1.4);
+    } else if (flow.pin) {
+      const direction = pinDirection(flow.pin);
+      v.start.set(...direction).multiplyScalar(CORE_RADIUS * 1.05);
+      v.end.set(...direction).multiplyScalar(PIN_RADIUS);
+      brain.localToWorld(v.start);
+      brain.localToWorld(v.end);
+      v.bend.lerpVectors(v.start, v.end, 0.5);
+    }
+    partsRef.current.forEach((part, index) => {
+      if (!part) return;
+      const raw = head - index * 0.045;
+      if (raw < 0 || raw > 1) {
+        part.visible = false;
+        return;
+      }
+      const t = flow.kind === "in" ? easeInOut(raw) : easeOut(raw);
+      // A quadratic curve: start, bend, end.
+      const a = (1 - t) * (1 - t);
+      const b = 2 * (1 - t) * t;
+      const c = t * t;
+      v.at.set(
+        a * v.start.x + b * v.bend.x + c * v.end.x,
+        a * v.start.y + b * v.bend.y + c * v.end.y,
+        a * v.start.z + b * v.bend.z + c * v.end.z,
+      );
+      part.visible = true;
+      part.position.copy(v.at);
+      const fade = 1 - index / SPARK_TRAIL;
+      // Smaller as it reaches a shrunken brain.
+      part.scale.setScalar(fade * (0.6 + 0.4 * Math.max(v.scale.x, 0.4)) * (1 - 0.35 * (flow.kind === "in" ? t : 0)));
+      (part.material as THREE.MeshBasicMaterial).opacity = index === 0 ? 1 : fade * 0.7;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {Array.from({ length: SPARK_TRAIL }, (_, index) => (
+        <mesh
+          key={index}
+          ref={(mesh) => {
+            partsRef.current[index] = mesh;
+          }}
+          visible={false}
+          raycast={() => null}
+        >
+          <sphereGeometry args={[index === 0 ? 0.11 : 0.075, 16, 16]} />
+          <meshBasicMaterial color={color} transparent depthWrite={false} toneMapped={false} />
+          {/* A soft glow round the head. */}
+          {index === 0 && (
+            <mesh raycast={() => null}>
+              <sphereGeometry args={[0.26, 20, 20]} />
+              <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+            </mesh>
+          )}
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Every document on its way. Motion-reduced: none drawn; the core and pins still light. */
+function Flows({ brainRef, reduced }: { brainRef: MutableRefObject<THREE.Group | null>; reduced: boolean }) {
+  const flows = useCortex((state) => state.flows);
+  if (reduced) return null;
+  return (
+    <>
+      {flows.map((flow) => (
+        <Spark key={flow.id} flow={flow} brainRef={brainRef} />
+      ))}
+    </>
+  );
+}
+
 // ── Rig: turns the brain and frames it ──────────────────────────────────────
 
 function Rig({
   controlRef,
+  groupRef,
   children,
 }: {
   controlRef: MutableRefObject<Control>;
+  groupRef: MutableRefObject<THREE.Group | null>;
   children: ReactNode;
 }) {
-  const groupRef = useRef<THREE.Group>(null);
   const selected = useCortex((state) => state.selected);
   const hovered = useCortex((state) => state.hovered);
+  const adding = useCortex((state) => state.adding);
+  // The pin the latest document was filed on, with the flow's id so each filing turns to it.
+  const filedOn = useCortex((state) => {
+    const last = state.flows.findLast((flow) => flow.kind === "out" && flow.pin);
+    return last ? `${last.id}|${last.pin}` : null;
+  });
+
+  // Pointing at a filing choice shows its pin.
+  const previewing = useCortex((state) =>
+    state.adding && state.hovered && state.hovered !== "core" ? state.hovered : null,
+  );
+
+  useEffect(() => {
+    const pin = filedOn?.split("|")[1];
+    if (isCapabilityId(pin)) turnTowards(controlRef.current, pin);
+  }, [filedOn, controlRef]);
+
+  useEffect(() => {
+    if (previewing) turnTowards(controlRef.current, previewing);
+  }, [previewing, controlRef]);
 
   useEffect(() => {
     if (!selected || selected === "core") return;
@@ -452,7 +645,11 @@ function Rig({
     let targetScale = 1;
     let targetY = 0;
     let targetShift = 0;
-    if (open && wide) {
+    if (adding) {
+      // Above the sheet documents are added in, at the top of the screen.
+      targetScale = wide ? ADDING_SCALE.wide : ADDING_SCALE.narrow;
+      targetY = halfH * ADDING_RISE;
+    } else if (open && wide) {
       const room = halfW * 2 * (1 - PANEL_SHARE);
       targetScale = THREE.MathUtils.clamp((room * 0.8) / (SHELL_RADIUS * 2 + 1.2), 0.3, 0.62);
       // Moving the brain off the camera axis would draw it as an oval. It stays on
@@ -493,11 +690,14 @@ export function BrainScene() {
     moved: 0,
     reduced: false,
   });
+  const brainRef = useRef<THREE.Group | null>(null);
+  const [reduced, setReduced] = useState(false);
 
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const apply = () => {
       controlRef.current.reduced = query.matches;
+      setReduced(query.matches);
     };
     apply();
     query.addEventListener("change", apply);
@@ -551,13 +751,14 @@ export function BrainScene() {
         }}
       >
         <Backdrop />
-        <Rig controlRef={controlRef}>
+        <Rig controlRef={controlRef} groupRef={brainRef}>
           <Core />
           <Filaments />
           {CAPABILITIES.map((capability) => (
             <Pin key={capability.id} capability={capability} />
           ))}
         </Rig>
+        <Flows brainRef={brainRef} reduced={reduced} />
         <EffectComposer>
           <Bloom mipmapBlur intensity={0.5} luminanceThreshold={0.85} luminanceSmoothing={0.15} />
         </EffectComposer>
