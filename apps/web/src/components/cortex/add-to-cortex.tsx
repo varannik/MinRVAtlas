@@ -12,8 +12,8 @@ import { DocumentInbox } from "./document-intake";
 
 /**
  * "Add to Cortex": documents come into Cortex as a whole, not onto one pin. The page
- * fades, the brain rises above a full-screen sheet, and each document is drawn going
- * in: a spark into the core once uploaded, the core lit while Cortex scans and reads
+ * fades, a sheet takes the left half (below the brain on a narrow screen) and the
+ * brain sits beside it, drawing each document going in: a spark into the core once uploaded, the core lit while Cortex scans and reads
  * it, then a spark out to the pin it is filed on (brain-scene.tsx). Uploads wait in
  * the project's inbox, out of search, until a person files them where Cortex suggests
  * or somewhere else.
@@ -76,7 +76,7 @@ function Dropzone({ over, disabled, onFiles }: { over: boolean; disabled: boolea
     <label
       htmlFor={inputId}
       aria-disabled={disabled || undefined}
-      className={`grid place-items-center gap-2 rounded-[22px] border-2 border-dashed px-6 py-8 text-center transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-olivine-500 ${
+      className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border-2 border-dashed px-3.5 py-2.5 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-olivine-500 ${
         disabled
           ? "cursor-not-allowed border-strata-300/70 bg-white/30 opacity-60"
           : over
@@ -96,13 +96,18 @@ function Dropzone({ over, disabled, onFiles }: { over: boolean; disabled: boolea
           event.target.value = "";
         }}
       />
-      <span className={`grid size-12 place-items-center rounded-2xl transition-transform ${over ? "scale-110" : ""} bg-serpentine-50 text-serpentine-700`}>
-        <FilePlus2 className="size-6" />
+      <span className={`grid size-9 place-items-center rounded-xl bg-serpentine-50 text-serpentine-700 transition-transform ${over ? "scale-110" : ""}`}>
+        <FilePlus2 className="size-4.5" />
       </span>
-      <span className="text-[15px] font-semibold text-earth">{over ? "Let go to add them to Cortex" : "Drop documents into Cortex"}</span>
-      <span className="text-[12px] text-strata-700">
-        {UPLOAD_FORMATS}, up to {MAX_UPLOAD_BYTES / (1024 * 1024)} MB each ·{" "}
-        <span className="font-semibold text-olivine-800 underline underline-offset-2">or choose files</span>
+      <span className="grid min-w-0">
+        <span className="truncate text-[13.5px] font-semibold text-earth">{over ? "Let go to add them to Cortex" : "Drop documents into Cortex"}</span>
+        <span className="truncate text-[11.5px] text-strata-700">
+          {UPLOAD_FORMATS}, up to {MAX_UPLOAD_BYTES / (1024 * 1024)} MB each
+        </span>
+      </span>
+      <span className="btn-primary inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11.5px] font-semibold">
+        <Upload className="size-3" />
+        Choose files
       </span>
     </label>
   );
@@ -222,10 +227,18 @@ export function AddToCortex() {
         if (canAdd) takeRef.current?.(Array.from(event.dataTransfer.files));
       }}
     >
-      {/* The page fades; the brain stays clear above the sheet, where documents go in. */}
+      {/* The page fades; the brain stays clear beside the sheet (above it on a narrow screen), where documents go in. */}
       <div
         aria-hidden
-        className="absolute inset-0"
+        className="absolute inset-0 hidden lg:block"
+        style={{
+          background:
+            "radial-gradient(ellipse 30% 46% at 75% 50%, rgb(13 24 2 / 0) 0%, rgb(13 24 2 / 0) 55%, rgb(13 24 2 / 0.5) 100%), linear-gradient(to right, rgb(13 24 2 / 0.65) 0%, rgb(13 24 2 / 0.4) 50%, rgb(13 24 2 / 0.1) 62%)",
+        }}
+      />
+      <div
+        aria-hidden
+        className="absolute inset-0 lg:hidden"
         style={{
           background:
             "radial-gradient(ellipse 42% 40% at 50% 25%, rgb(13 24 2 / 0) 0%, rgb(13 24 2 / 0) 55%, rgb(13 24 2 / 0.55) 100%), linear-gradient(to bottom, rgb(13 24 2 / 0.1) 0%, rgb(13 24 2 / 0.1) 40%, rgb(13 24 2 / 0.6) 100%)",
@@ -233,12 +246,12 @@ export function AddToCortex() {
       />
 
       <header className="absolute inset-x-5 top-5 flex items-start justify-between gap-4 lg:inset-x-6 lg:top-6">
-        <div className="max-w-[19rem]">
+        <div className="max-w-[19rem] lg:max-w-[calc(50vw-2.25rem)]">
           <p className="text-[10.5px] font-semibold tracking-[0.2em] text-sand uppercase">Cortex</p>
           <h2 id={titleId} className="mt-1 text-[26px] leading-none font-semibold tracking-tight text-off-white lg:text-[30px]">
             Add to Cortex
           </h2>
-          <p className="mt-2 hidden text-[12.5px] leading-snug text-calcite/80 sm:block">
+          <p className="mt-2 hidden text-[12.5px] leading-snug text-calcite/80 sm:block lg:max-w-[34rem]">
             Each document goes into Cortex, is scanned and read, and waits until you file it where it belongs. It is not
             searched before.
           </p>
@@ -257,7 +270,7 @@ export function AddToCortex() {
 
       <p
         role="status"
-        className={`glass-dark absolute top-[calc(46vh-2.75rem)] left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold whitespace-nowrap text-calcite transition-opacity duration-300 ${
+        className={`glass-dark absolute top-[calc(46vh-2.75rem)] left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold whitespace-nowrap text-calcite transition-opacity duration-300 lg:top-auto lg:bottom-8 lg:left-3/4 ${
           reading ? "opacity-100" : "opacity-0"
         }`}
       >
@@ -267,11 +280,12 @@ export function AddToCortex() {
 
       <motion.section
         aria-label="Documents for Cortex"
-        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 36 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={reduce ? { opacity: 0 } : { opacity: 0, y: 24 }}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, x: -32 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, x: -24 }}
         transition={{ duration: 0.4, ease: EASE, delay: reduce ? 0 : 0.08 }}
-        className="glass-strong absolute inset-x-3 top-[46vh] bottom-3 mx-auto flex max-w-3xl flex-col overflow-hidden rounded-[26px] text-earth sm:inset-x-6"
+        // The left half of a wide screen, from below the title to the bottom; below the brain on a narrow one.
+        className="glass-strong absolute inset-x-3 top-[46vh] bottom-3 mx-auto flex max-w-3xl flex-col overflow-hidden rounded-[26px] text-earth sm:inset-x-6 lg:top-[8.75rem] lg:right-auto lg:bottom-6 lg:left-6 lg:mx-0 lg:w-[calc(50vw-2.25rem)] lg:max-w-none"
       >
         <ol className="grid grid-cols-3 gap-1 border-b border-strata-400/25 px-5 py-3 lg:px-7">
           {STEPS.map(({ Icon, title, text }, index) => (

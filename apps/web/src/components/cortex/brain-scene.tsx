@@ -39,11 +39,15 @@ const PANEL_SHARE = 2 / 3;
 const SHELL_DENSITY = { around: 30, latStep: 15, minPerBand: 6, lineChance: 0.55, twinChance: 0.2 } as const;
 /** Pointer travel (px) above which a press counts as a drag, not a click. */
 const DRAG_SLOP = 6;
-/** Adding to Cortex: the brain rises above the full-screen sheet (add-to-cortex.tsx, top 46vh). */
-const ADDING_SCALE = { wide: 0.44, narrow: 0.5 } as const;
-const ADDING_RISE = 0.48;
-/** Where an upload's spark sets off: the top edge of that sheet, in normalised screen y. */
-const SPARK_START_NDC_Y = 0.1;
+/**
+ * Adding to Cortex (add-to-cortex.tsx): on a wide screen the sheet takes the left half
+ * and the brain sits in the centre of the right half; on a narrow one the sheet is
+ * below (from 46vh) and the brain rises above it.
+ */
+const ADDING_SHARE = 0.5;
+const ADDING_NARROW = { scale: 0.5, rise: 0.48 } as const;
+/** Where an upload's spark sets off, in normalised screen coordinates: the sheet's right edge, or its top edge. */
+const SPARK_START_NDC = { wideX: 0.02, narrowY: 0.1 } as const;
 const SPARK_IN_MS = 1500;
 const SPARK_OUT_MS = 1100;
 const SPARK_TRAIL = 9;
@@ -493,13 +497,18 @@ function Spark({ flow, brainRef }: { flow: Flow; brainRef: MutableRefObject<THRE
     group.visible = true;
     brain.getWorldScale(v.scale);
     if (flow.kind === "in") {
-      // From the sheet's top edge, a little in front of the brain, into the core.
+      // From the sheet's edge (right on a wide screen, top on a narrow one), a little
+      // in front of the brain, into the core.
       const camera = state.camera;
-      v.ray.set(side * 0.16, SPARK_START_NDC_Y, 0.5).unproject(camera).sub(camera.position).normalize();
+      const wide = state.size.width >= 1024;
+      if (wide) v.ray.set(SPARK_START_NDC.wideX, side * 0.14, 0.5);
+      else v.ray.set(side * 0.16, SPARK_START_NDC.narrowY, 0.5);
+      v.ray.unproject(camera).sub(camera.position).normalize();
       const t = (2 - camera.position.z) / v.ray.z;
       v.start.copy(camera.position).addScaledVector(v.ray, t);
       brain.getWorldPosition(v.end);
-      v.bend.set(v.start.x + side * 1.4, (v.start.y + v.end.y) / 2, 1.4);
+      if (wide) v.bend.set((v.start.x + v.end.x) / 2, v.start.y + side * 1.3, 1.4);
+      else v.bend.set(v.start.x + side * 1.4, (v.start.y + v.end.y) / 2, 1.4);
     } else if (flow.pin) {
       const direction = pinDirection(flow.pin);
       v.start.set(...direction).multiplyScalar(CORE_RADIUS * 1.05);
@@ -645,10 +654,16 @@ function Rig({
     let targetScale = 1;
     let targetY = 0;
     let targetShift = 0;
-    if (adding) {
-      // Above the sheet documents are added in, at the top of the screen.
-      targetScale = wide ? ADDING_SCALE.wide : ADDING_SCALE.narrow;
-      targetY = halfH * ADDING_RISE;
+    if (adding && wide) {
+      // Beside the sheet documents are added in: the centre of the right half.
+      const room = halfW * 2 * (1 - ADDING_SHARE);
+      targetScale = THREE.MathUtils.clamp((room * 0.8) / (SHELL_RADIUS * 2 + 1.2), 0.3, 0.68);
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      targetShift = -ADDING_SHARE * tanHalf * aspect * camera.getFilmWidth();
+    } else if (adding) {
+      // Above the sheet, at the top of the screen.
+      targetScale = ADDING_NARROW.scale;
+      targetY = halfH * ADDING_NARROW.rise;
     } else if (open && wide) {
       const room = halfW * 2 * (1 - PANEL_SHARE);
       targetScale = THREE.MathUtils.clamp((room * 0.8) / (SHELL_RADIUS * 2 + 1.2), 0.3, 0.62);
