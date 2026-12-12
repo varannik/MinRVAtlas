@@ -55,7 +55,7 @@ const TENANTS: TenantSeed[] = [
         name: "Fujairah Peridotite Mineralisation",
         registry: "puro",
         methodology: "puro-geologically-stored-carbon",
-        edition: "2024-v5",
+        edition: "2024-v6",
       },
     ],
   },

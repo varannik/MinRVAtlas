@@ -42,7 +42,7 @@ interface Answer {
   seconds: number;
 }
 
-const DEFAULT_GOLDEN = "lib/cortex/golden/puro-geologically-stored-carbon-2024-v5.json";
+const DEFAULT_GOLDEN = "lib/cortex/golden/puro-geologically-stored-carbon-2024-v6.json";
 
 async function agentUrl(): Promise<string> {
   const local = process.env.CORTEX_AGENT_URL?.trim();

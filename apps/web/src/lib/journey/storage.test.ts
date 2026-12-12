@@ -190,7 +190,7 @@ describe("a project created from a new project's practice journey", () => {
   });
 
   it("gives Cortex its registry, methodology and edition as Cortex names them", () => {
-    assert.deepEqual(cortexScopeOf(tasks), { registry: "puro", methodology: "puro-geologically-stored-carbon", edition: "2024-v5" });
+    assert.deepEqual(cortexScopeOf(tasks), { registry: "puro", methodology: "puro-geologically-stored-carbon", edition: "2024-v6" });
     assert.deepEqual(cortexScopeOf({ ...tasks, "methodology.pick": { status: "open" } }), { registry: "puro" });
     // A registry of another pathway type does not count.
     assert.deepEqual(cortexScopeOf({ ...tasks, "methodology.category": { status: "done", value: "nature" } }), {});

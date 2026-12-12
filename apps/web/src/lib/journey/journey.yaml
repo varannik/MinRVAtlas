@@ -1,7 +1,7 @@
 # Project journey: what a CDR project must give a registry, step by step.
 #
 # Source: reports/Puro and Isometric supplier onboarding.md (Puro GSC Edition
-# 2024 v5 under Certification Procedures v1.2 and General Rules v4.4; Isometric
+# 2024 v6 under Certification Procedures v1.2 and General Rules v4.4; Isometric
 # Standard v2.2 with BioCCS v1.5 and the In-situ Mineralization module v1.2).
 #
 # How it is read (src/lib/journey/definition.ts):
@@ -85,10 +85,10 @@ catalog:
     - id: puro-gsc
       registry: puro
       label: Geologically Stored Carbon
-      version: Edition 2024 v5
+      version: Edition 2024 v6
       detail: BioCCS or DACCS with storage in geological formations, including dissolved-CO₂ injection into ultramafic rock.
       lock: The version is fixed when the Platform Agreement is signed (CP 4.2.3).
-      cortex: { methodology: puro-geologically-stored-carbon, edition: 2024-v5 }
+      cortex: { methodology: puro-geologically-stored-carbon, edition: 2024-v6 }
       mapped: true
     - id: puro-biochar
       registry: puro
@@ -280,11 +280,15 @@ steps:
             - { id: protocols, doing: reads what the assessment covers }
             - { id: evidence, doing: files the assessment }
             - { id: verification, doing: lists the gaps it found }
+        # No Puro rule document sets the Preliminary Assessment (Certification Procedures
+        # v1.2 section 4 is the nearest). What Puro publishes is the public summary of each
+        # assessment on its registry, for example Granger Carbon Terminal's under GSC 2024
+        # (18 Mar 2026): reports/Puro Preliminary Assessment document.md.
         reference:
           pin: protocols
           find: [preliminary assessment]
-          name: "Puro's document on the Preliminary Assessment (its framework or guidance)"
-          ask: What is Puro's Preliminary Assessment? Say what it covers, what the supplier sends for it, and in what form Puro returns the result, citing the rule.
+          name: "Puro's public summary of a Preliminary Assessment"
+          ask: "What is Puro's Preliminary Assessment? Say what it covers, what the supplier sends for it and in what form Puro returns the result. Answer from Puro's published summary and cite its pages. Say that this is guidance, not a rule: no Puro rule document sets the Preliminary Assessment."
 
       - id: onboarding.eligibility
         kind: document
@@ -571,8 +575,8 @@ steps:
         by_registry:
           puro:
             ask: Upload the LCA model workbook.
-            why: GSC v5 amortises over 15 or 20 years and attributes transport and storage emissions by mass balance. Follow the LCA Guidelines for Suppliers.
-            rule: GSC 2024 v5 · LCA Guidelines
+            why: GSC amortises over 15 or 20 years and attributes transport and storage emissions by mass balance. Follow the LCA Guidelines for Suppliers.
+            rule: GSC 5.2.13 · 5.2.15(a) · LCA Guidelines
           isometric:
             label: LCA in Certify
             ask: Upload the export of the LCA built in Certify, with its sensitivity analysis.
@@ -1194,6 +1198,7 @@ steps:
         by_registry:
           puro:
             why: Pressure must stay more than 5 bar above the bubble point, checked at least monthly. CO₂ injected while the margin is breached counts as a reversal.
+            rule: GSC 3.2.6 · 7.3.5
 
       - id: monitor.storage
         kind: document
@@ -1244,7 +1249,8 @@ steps:
             - { id: violations, doing: raises it in time }
         by_registry:
           puro:
-            why: Report a reversal to Puro within 5 days.
+            why: Report a reversal to Puro within 5 days of detecting it, and act without delay to stop it.
+            rule: General Rules 4.4 6.7.4.1 · GSC 7.6.1(d)
           isometric:
             why: Report a reversal to Isometric within 1 business day, 3 at most.
 

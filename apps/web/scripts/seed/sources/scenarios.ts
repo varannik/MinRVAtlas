@@ -37,7 +37,7 @@ const FUJAIRAH: JourneyScenario = {
     "package.lca": {
       status: "done",
       files: [{ name: "puro_4401_LCA_2.xlsm", size: 0 }],
-      note: "Uses forecasts for 1 May – 31 Oct 2026; the output report replaces them with metered values. Re-check it against GSC v5's amortisation and mass-balance rules.",
+      note: "Uses forecasts for 1 May – 31 Oct 2026; the output report replaces them with metered values. Re-check it against GSC v6's amortisation and mass-balance rules.",
     },
     "package.index": { status: "done", files: [{ name: "Audit Document Index - GSC_Final.xlsx", size: 0 }] },
     "validation.combined": { status: "done", value: "Combined with validation" },

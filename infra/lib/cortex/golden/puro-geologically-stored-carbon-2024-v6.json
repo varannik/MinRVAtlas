@@ -1,31 +1,43 @@
 {
-  "description": "Known answers from Puro Geologically Stored Carbon, Edition 2024 v. 5 (approved 23 April 2026). Clause numbers and wording from research_notes/Puro and Isometric supplier onboarding/puro_gsc_documents.md.",
+  "description": "Known answers from Puro Geologically Stored Carbon, Edition 2024 v. 6 (approved 5 November 2026). Clauses and pages checked in Geologically_Stored_Carbon_2024_6.pdf: 2.2.2, 3.2.1, 3.2.6 and 4.3.1 read as in v. 5, on the same pages.",
   "registry": "puro",
   "methodology": "puro-geologically-stored-carbon",
-  "edition": "2024-v5",
+  "edition": "2024-v6",
   "project_id": "fujairah-mineral",
-  "document": "Geologically_Stored_Carbon_2024_5.pdf",
+  "document": "Geologically_Stored_Carbon_2024_6.pdf",
   "questions": [
     {
       "clause": "2.2.2",
       "page": 13,
       "question": "How long is the crediting period for a geological storage project, and can it be renewed?",
-      "expect": ["15 years"]
+      "expect": [
+        "15 years"
+      ]
     },
     {
       "clause": "3.2.6",
-      "also": ["3.2.1"],
+      "also": [
+        "3.2.1"
+      ],
       "page": 17,
       "question": "For how long must the injected CO2 stream be stored in the reservoir?",
-      "expect": ["1,000 years", "1000 years", "1 000 years", "thousand years"],
+      "expect": [
+        "1,000 years",
+        "1000 years",
+        "1 000 years",
+        "thousand years"
+      ],
       "note": "The document states the 1,000-year requirement twice in the same words: 3.2.6 (\"The CO₂ Stream shall be injected ... for at least 1000 years\", the rule on the injected stream itself) and 3.2.1 (the definition of an eligible activity). Either citation answers the question."
     },
     {
       "clause": "4.3.1",
       "page": 30,
       "question": "How is the number of CORCs calculated for a monitoring period?",
-      "expect": ["overall number of CORCs", "Cstored"],
-      "note": "Before clause chunking (19 Nov 2026) search returned the section intro on p.29 instead of this clause; since rule passages it comes back first. Bedrock Data Automation keeps the equation (\"CORCs = Cstored - Eproject - Eleakage - Ereversal\")."
+      "expect": [
+        "overall number of CORCs",
+        "Cstored"
+      ],
+      "note": "Bedrock Data Automation keeps the equation (\"CORCs = Cstored - Eproject - Eleakage - Ereversal\"). Under v. 5, before clause chunking (19 Nov 2026), search returned the section intro on p.29 instead of this clause."
     }
   ]
 }

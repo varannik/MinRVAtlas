@@ -48,7 +48,7 @@ function cite(hit: Passage): string {
   return `clause ${hit.clause_ref ?? "(none)"}${hit.page ? ` p.${hit.page}` : ""}${hit.section ? ` (${hit.section})` : ""}`;
 }
 
-const DEFAULT_GOLDEN = "lib/cortex/golden/puro-geologically-stored-carbon-2024-v5.json";
+const DEFAULT_GOLDEN = "lib/cortex/golden/puro-geologically-stored-carbon-2024-v6.json";
 
 function flat(text: string): string {
   return text.replace(/\s+/g, " ").trim();

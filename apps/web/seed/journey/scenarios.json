@@ -63,7 +63,7 @@
       "size": 0
      }
     ],
-    "note": "Uses forecasts for 1 May – 31 Oct 2026; the output report replaces them with metered values. Re-check it against GSC v5's amortisation and mass-balance rules."
+    "note": "Uses forecasts for 1 May – 31 Oct 2026; the output report replaces them with metered values. Re-check it against GSC v6's amortisation and mass-balance rules."
    },
    "package.monitoring": {
     "status": "done"

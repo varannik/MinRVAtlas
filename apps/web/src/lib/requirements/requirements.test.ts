@@ -9,7 +9,7 @@ import { STEP_DEFS } from "@/lib/journey/definition";
 import { REQUIREMENTS, requirementValue, requirementsFor } from "./catalog";
 import { scopeKey, viewOf } from "./store.server";
 
-const GSC = { registry: "puro", methodology: "puro-geologically-stored-carbon", edition: "2024-v5" };
+const GSC = { registry: "puro", methodology: "puro-geologically-stored-carbon", edition: "2024-v6" };
 const NOW = "2026-11-22T12:00:00.000Z";
 
 function fujairah(): JourneyRecord {

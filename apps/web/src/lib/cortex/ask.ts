@@ -71,7 +71,7 @@ export function runtimeInvocationUrl(runtimeArn: string): string {
   return `https://bedrock-agentcore.${match[1]}.amazonaws.com/runtimes/${encodeURIComponent(runtimeArn)}/invocations?qualifier=DEFAULT`;
 }
 
-/** "Rule 2.2.2 · p. 13 · Geologically_Stored_Carbon_2024_5.pdf" (a long file name is what gets cut short). */
+/** "Rule 2.2.2 · p. 13 · Geologically_Stored_Carbon_2024_6.pdf" (a long file name is what gets cut short). */
 export function sourceLabel(source: AskSource): string {
   const rule = source.clause_ref ? `Rule ${source.clause_ref}` : (source.section ?? "Passage");
   return `${rule}${source.page ? ` · p. ${source.page}` : ""} · ${source.document}`;

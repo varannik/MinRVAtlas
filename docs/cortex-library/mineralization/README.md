@@ -4,7 +4,7 @@ Public documents for Cortex to read for in-situ mineralization projects: CO₂ d
 
 The PDF and DOCX files are not in git (see `.gitignore`), because they are third-party documents. Puro's say "no part may be reproduced", and Isometric's are CC BY-NC-ND. This README is tracked: the **Source** links get them again.
 
-**One edition per document.** Only current editions are here. Cortex warns about two editions of the same rules, and a project is locked to one edition (Fujairah: Puro GSC Edition 2024 v5 under General Rules 4.4). Don't add superseded editions next to these.
+**One edition per document.** Only current editions are here. Cortex warns about two editions of the same rules, and a project is locked to one edition (Fujairah: Puro GSC Edition 2024 v6 under General Rules 4.4). Don't add superseded editions next to these: move them to `docs/cortex-library/superseded/`, which is never uploaded.
 
 ## Where each folder goes
 
@@ -17,8 +17,8 @@ The PDF and DOCX files are not in git (see `.gitignore`), because they are third
 
 Deploy the registry filter (`retrieval_filter` in `infra/lib/cortex/lambda/access.py`, which now compares the registry too) before uploading to `shared/isometric/` or `shared/any/`. Without it, a Puro project would also search Isometric's documents.
 
-Already in Cortex, so skip:
-- `Puro_Geologically_Stored_Carbon_2024_v5.pdf`: byte-identical to the registry copy at `shared/puro/puro-geologically-stored-carbon/2024-v5/`.
+Not for `shared/puro/any/any/`:
+- `Puro_Geologically_Stored_Carbon_2024_v6.pdf`: the methodology goes under its edition, `shared/puro/puro-geologically-stored-carbon/2024-v6/`, with Puro's own file name `Geologically_Stored_Carbon_2024_6.pdf` (the first command below), so only projects on GSC 2024 v6 search it and citations name it as Puro does. The v5 copy under `2024-v5/` is no longer searched once a project's edition is 2024-v6 (`make seed-cortex`).
 - `Puro_General_Rules_v4.4.pdf`: Fujairah has it on its Protocols pin. Upload it to `shared/puro/any/any/`, then remove the project copy on the Cortex page, so every Puro project gets one copy.
 
 Upload (sandbox), from the repo root:
@@ -26,8 +26,10 @@ Upload (sandbox), from the repo root:
 ```sh
 B=minrv-ew2-sandbox-cortex-intake-625239230739
 L=docs/cortex-library/mineralization
+aws s3 cp $L/protocols/puro/Puro_Geologically_Stored_Carbon_2024_v6.pdf \
+  s3://$B/shared/puro/puro-geologically-stored-carbon/2024-v6/Geologically_Stored_Carbon_2024_6.pdf --checksum-algorithm SHA256
 aws s3 cp $L/protocols/puro/   s3://$B/shared/puro/any/any/ --recursive --checksum-algorithm SHA256 \
-  --exclude "Puro_Geologically_Stored_Carbon_2024_v5.pdf"
+  --exclude "Puro_Geologically_Stored_Carbon_2024_v6.pdf"
 aws s3 cp $L/knowledge/templates/ s3://$B/shared/puro/any/any/ --recursive --checksum-algorithm SHA256
 aws s3 cp $L/protocols/isometric/ s3://$B/shared/isometric/any/any/ --recursive --checksum-algorithm SHA256
 for d in science law measurement; do
@@ -41,7 +43,7 @@ Each file is scanned, admitted, parsed by Bedrock Data Automation (billed per pa
 
 | File | What it is | Journey steps |
 |---|---|---|
-| `Puro_Geologically_Stored_Carbon_2024_v5.pdf` | GSC methodology, Edition 2024 v5 (23 Apr 2026): eligibility, CORC equation, monitoring, bubble point, legal framework (Table 1), reversal | Methodology, all of Project documents, Monitor, Report |
+| `Puro_Geologically_Stored_Carbon_2024_v6.pdf` | GSC methodology, Edition 2024 v6 (5 Nov 2026): eligibility, CORC equation, monitoring, bubble point, legal framework (Table 1), reversal. v6 adds virtual mass balancing at the CCS/CCU split (4.4.5 (e)–(f), 4.4.8–4.4.10, 7.4.5) and changes iLUC leakage (6.3.5); section 7 starts about seven pages later than in v5 | Methodology, all of Project documents, Monitor, Report |
 | `Puro_General_Rules_v4.4.pdf` | Puro Standard General Rules 4.4 (07 May 2026): additionality, safeguards, buffer, crediting | Onboarding, Project documents, Project validated, Credits issued |
 | `Puro_Certification_Procedures_v1.2.pdf` | How certification runs, end to end (30 Sep 2026): registration, audits, issuance, other schemes (9.8.21) | Registry onboarding, Validation, Verification, Credits issued |
 | `Puro_Common_Criteria_v1.0.pdf` | Criteria common to all Puro methodologies (28 May 2026) | Project documents, Validation |
@@ -102,7 +104,7 @@ Puro GSC 3.2.11 Table 1 asks a host country outside the pre-approved list to mee
 |---|---|
 | `EU_CCS_Directive_2009-31-EC_consolidated_2018.pdf` | Storage jurisdiction (Table 1 comparison), Permits |
 | `US_40_CFR_146_Underground_Injection_Control_incl_Class_VI.pdf` | Storage jurisdiction, Permits, Storage monitoring (Subpart H, Class VI) |
-| `EU_CRCF_Regulation_2024-3012.pdf` | LCA (GSC v5's 15 or 20-year amortisation follows CRCF), Host country |
+| `EU_CRCF_Regulation_2024-3012.pdf` | LCA (GSC's 15 or 20-year amortisation, 5.2.15(a), follows CRCF), Host country |
 
 ## Measurement: `knowledge/measurement/`
 
