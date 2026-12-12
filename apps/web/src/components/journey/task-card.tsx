@@ -2,6 +2,8 @@
 
 import { useId, useMemo, useState } from "react";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Check,
   FileText,
   MessageCircleQuestion,
@@ -13,7 +15,7 @@ import {
 
 import { formatAnswer, splitPeriod } from "@/lib/journey/cortex";
 import { CHOICE_TASKS, choiceOptions } from "@/lib/journey/steps";
-import type { CortexRole, JourneyTask, TaskKind, TaskState } from "@/lib/journey/types";
+import type { CortexRole, DocumentFlow, JourneyTask, TaskKind, TaskState } from "@/lib/journey/types";
 import { laterAnswers, usePlan, useJourney } from "@/store/journey-store";
 import { FileDrop, FiledList } from "./filings";
 import { CortexReference } from "./cortex-reference";
@@ -43,6 +45,23 @@ export const HELP_WORD: Record<CortexRole, string> = {
   check: "Cortex checks",
   draft: "Cortex drafts",
 };
+
+/**
+ * Which way a document travels, said short in lists and in full on its card: one
+ * you send to the registry, or one that comes back from the registry or its auditor.
+ */
+export function flowWords(flow: DocumentFlow, registry: string | undefined): { short: string; line: string; incoming: boolean; Icon: typeof ArrowUpRight } {
+  const name = registry ?? "the registry";
+  const Name = name.charAt(0).toUpperCase() + name.slice(1);
+  switch (flow) {
+    case "send":
+      return { short: `to ${name}`, line: `You send this to ${name}`, incoming: false, Icon: ArrowUpRight };
+    case "from-registry":
+      return { short: `from ${name}`, line: `${Name} sends this to you · upload it when it arrives`, incoming: true, Icon: ArrowDownLeft };
+    case "from-auditor":
+      return { short: "from the auditor", line: `The auditor sends this to you, through ${name} · upload it when it arrives`, incoming: true, Icon: ArrowDownLeft };
+  }
+}
 
 /** The answer as given, from the operator's side of the conversation. */
 function Given({ task, state, indent }: { task: JourneyTask; state: TaskState; indent: string }) {
@@ -301,6 +320,7 @@ export function TaskCard({
   // A document Cortex drafts has its own panel: what it needs, the draft, the draft refined.
   const drafted = task.input.type === "draft";
 
+  const flow = task.flow ? flowWords(task.flow, registry?.label) : null;
   const why = (
     <p className={`mt-1 text-[11.5px] ${withCortex ? "text-white/70" : "text-white/60"}`}>
       {task.why}
@@ -310,6 +330,11 @@ export function TaskCard({
 
   return (
     <div className="grid gap-2.5">
+      {flow ? (
+        <p className={`flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] uppercase ${flow.incoming ? "text-[#D9D0C3]" : "text-white/50"}`}>
+          <flow.Icon className="size-3.5 shrink-0" /> {flow.line}
+        </p>
+      ) : null}
       {withCortex ? (
         <>
           <CortexSays>

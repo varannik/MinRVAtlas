@@ -17,6 +17,8 @@ export interface TaskSummary {
   id: string;
   label: string;
   kind: string;
+  /** Documents: send (to the registry), from-registry or from-auditor (they come back). */
+  flow?: string;
   status: string;
   optional?: true;
   blocks?: true;
@@ -78,6 +80,7 @@ export function journeySummary(record: JourneyRecord): JourneySummary {
         tasks: step.tasks.map((task) => {
           const state = taskState(record.tasks, task.id);
           const summary: TaskSummary = { id: task.id, label: task.label, kind: task.kind, status: state.status };
+          if (task.flow) summary.flow = task.flow;
           if (task.optional) summary.optional = true;
           if (task.blocks) summary.blocks = true;
           if (task.rule) summary.rule = task.rule;

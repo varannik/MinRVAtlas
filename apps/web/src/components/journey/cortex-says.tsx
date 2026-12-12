@@ -43,7 +43,7 @@ export function CortexSays({ children, busy = false, tone = "cortex" }: { childr
   return (
     <div className="flex items-start gap-2">
       <CortexAvatar busy={busy} />
-      <div className={`min-w-0 flex-1 rounded-2xl rounded-tl-sm px-3 py-2 text-[12.5px] leading-snug ${TONE[tone]}`}>
+      <div className={`min-w-0 flex-1 rounded-2xl rounded-tl-sm px-3 py-2 text-[12.5px] leading-snug wrap-anywhere ${TONE[tone]}`}>
         {children}
       </div>
     </div>

@@ -4,6 +4,7 @@ import type {
   Category,
   ChoiceSource,
   CortexHelp,
+  DocumentFlow,
   DraftSpec,
   JourneyTask,
   Methodology,
@@ -61,6 +62,7 @@ const ACCEPT: Record<string, { accept: string; formats: string }> = {
 };
 
 const KINDS: TaskKind[] = ["question", "document", "generate"];
+const FLOWS: DocumentFlow[] = ["send", "from-registry", "from-auditor"];
 const SOURCES: ChoiceSource[] = ["categories", "registries", "methodologies"];
 
 function fail(where: string, message: string): never {
@@ -166,11 +168,15 @@ export function resolveTask(def: RawTask, step: StepId, registryId: string | nul
     cortex: cortex(merged.cortex, where),
     draft: draft(merged.draft),
     reference: reference(merged.reference, where),
+    flow: kind === "question" ? undefined : ((merged.flow ?? "send") as DocumentFlow),
     blocks: merged.blocks === true,
     optional: merged.optional === true,
     tip: optionalText(merged.tip),
   };
   if (task.kind === "generate" && !task.draft) fail(where, "a generate task needs a draft");
+  if (kind === "question" && merged.flow !== undefined) fail(where, "flow is for document and generate tasks");
+  if (task.flow && !FLOWS.includes(task.flow)) fail(where, `flow must be ${FLOWS.join(", ")}`);
+  if (task.flow && task.flow !== "send" && task.input.type !== "file") fail(where, "a document that comes back is uploaded: give it a file input");
   return task;
 }
 

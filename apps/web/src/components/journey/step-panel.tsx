@@ -7,7 +7,7 @@ import { ArrowRight, BadgeCheck, Check, ChevronDown, Lock, X } from "lucide-reac
 import { nextStep, stepState, type Plan } from "@/lib/journey/steps";
 import type { JourneyStep, StepId, TaskStatus, TaskState } from "@/lib/journey/types";
 import { stepProgress, taskState, usePlan, useJourney } from "@/store/journey-store";
-import { CortexAvatar, HELP_WORD, KIND_ICON, KIND_WORD, TaskCard } from "./task-card";
+import { CortexAvatar, HELP_WORD, KIND_ICON, KIND_WORD, TaskCard, flowWords } from "./task-card";
 
 export const STATUS_PILL: Record<TaskStatus, { label: string; className: string }> = {
   done: { label: "Done", className: "bg-[#8B9C44]/20 text-[#B2BE8B]" },
@@ -183,13 +183,14 @@ export function StepPanel({ stepId }: { stepId: StepId }) {
             const Icon = KIND_ICON[task.kind];
             const pill = STATUS_PILL[taskSt.status];
             const withCortex = task.cortex.role !== "none";
+            const flow = task.flow ? flowWords(task.flow, plan.registry?.label) : null;
             return (
               <li
                 key={task.id}
                 data-task={task.id}
                 onMouseEnter={() => hoverTask(task.id)}
                 onMouseLeave={() => hoverTask(null)}
-                className={`rounded-xl border transition-colors ${
+                className={`min-w-0 rounded-xl border transition-colors ${
                   open ? "border-[#A8A087]/40 bg-white/[0.08] shadow-[0_8px_24px_rgba(0,0,0,0.25)]" : "border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.07]"
                 }`}
               >
@@ -212,7 +213,14 @@ export function StepPanel({ stepId }: { stepId: StepId }) {
                     <span className="flex items-center gap-1 truncate text-[11px] text-white/55">
                       {withCortex ? <CortexAvatar size={9} /> : null}
                       <span className={withCortex ? "text-[#D9D0C3]" : ""}>{HELP_WORD[task.cortex.role]}</span>
-                      <span>· {KIND_WORD[task.kind]}</span>
+                      {flow ? (
+                        <span className={`inline-flex items-center gap-0.5 ${flow.incoming ? "font-semibold text-[#D9D0C3]" : ""}`} title={flow.line}>
+                          · <flow.Icon className="size-3 shrink-0" />
+                          {flow.short}
+                        </span>
+                      ) : (
+                        <span>· {KIND_WORD[task.kind]}</span>
+                      )}
                       {task.optional ? <span>· optional</span> : null}
                       {task.blocks && taskSt.status !== "done" ? (
                         <span className="font-semibold text-[#E0A79D]">· blocks {plan.credit.many}</span>

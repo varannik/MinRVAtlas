@@ -212,3 +212,22 @@ describe("where filed documents go", () => {
     assert.equal(pinOf("isometric", "isometric-bioccs", "package.ownership"), "evidence");
   });
 });
+
+describe("which way a document travels", () => {
+  const incoming = (registry: string, methodology: string) =>
+    planFor(registry, methodology).steps.flatMap((step) => step.tasks).filter((task) => task.flow && task.flow !== "send").map((task) => `${task.id} ${task.flow}`);
+
+  it("sends what you prepare, and marks what the registry or its auditor sends back", () => {
+    const puro = planFor("puro", "puro-gsc").taskById;
+    assert.equal(puro["onboarding.qualification"].flow, "send");
+    assert.equal(puro["package.description"].flow, "send");
+    assert.equal(puro["setup.name"].flow, undefined);
+    assert.deepEqual(incoming("puro", "puro-gsc"), [
+      "onboarding.preliminary from-registry",
+      "onboarding.jurisdiction from-registry",
+      "validation.report from-auditor",
+      "audit.statement from-auditor",
+    ]);
+    assert.deepEqual(incoming("isometric", "isometric-bioccs"), ["onboarding.eligibility from-registry", "validation.report from-auditor", "audit.statement from-auditor"]);
+  });
+});

@@ -23,6 +23,13 @@ export type Phase = "validation" | "verification";
 /** A question, a document to upload, or a document Cortex drafts. */
 export type TaskKind = "question" | "document" | "generate";
 
+/**
+ * Which way a document travels: you prepare it and send it to the registry, or the
+ * registry, or its auditor (VVB) through the registry, issues it and sends it back
+ * for you to upload once it arrives.
+ */
+export type DocumentFlow = "send" | "from-registry" | "from-auditor";
+
 export type ChoiceSource = "categories" | "registries" | "methodologies";
 
 export type TaskInput =
@@ -94,6 +101,8 @@ export interface JourneyTask {
   cortex: CortexHelp;
   draft?: DraftSpec;
   reference?: TaskReference;
+  /** Documents only: which way it travels (send, unless journey.yaml says it comes back). */
+  flow?: DocumentFlow;
   /** Without it the period's credits can't be calculated or defended. */
   blocks: boolean;
   /** Doesn't hold the step back. */

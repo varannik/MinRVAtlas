@@ -31,6 +31,11 @@
 #                     (`check` names a rule in src/lib/journey/cortex.ts)
 #              draft: Cortex drafts the document from earlier answers
 #              `uses` lists the Cortex capabilities it draws on (the pins)
+#   flow       Documents only: which way the document travels. send (the default):
+#              you prepare it, or Cortex drafts it, and send it to the registry.
+#              from-registry: the registry issues it and sends it back.
+#              from-auditor: the auditor (VVB) issues it and it reaches you through
+#              the registry. The two that come back are uploaded once they arrive.
 #   blocks     Without it the period's credits can't be calculated or defended
 #   optional   Doesn't hold the step back
 #   draft      For generate tasks: `needs` (tasks it leans on) and `lines`.
@@ -271,8 +276,9 @@ steps:
         only: [puro]
         optional: true
         label: Preliminary Assessment
-        ask: Do you have Puro's Preliminary Assessment? Upload it here if you asked for one.
-        why: Optional before operation. It confirms eligibility, finds gaps early and can list the project as a Future Facility.
+        flow: from-registry
+        ask: If you asked Puro for a Preliminary Assessment, upload what Puro sent back, the public summary and the confidential extended report.
+        why: Optional and paid, before operation. Puro's own team assesses the documents you send it, with a non-technical summary of 150–200 words, and finds gaps early. A pass can list the project as a Future Facility.
         input: { type: file, accept: docs, files_to: reviewer }
         cortex:
           role: check
@@ -295,6 +301,7 @@ steps:
         only: [isometric]
         optional: true
         label: Eligibility report
+        flow: from-registry
         ask: Do you have Isometric's eligibility report? Upload it here if you asked for one.
         why: Optional. Isometric reviews your design documents. For a cement kiln, ask first whether the source qualifies under BioCCS.
         input: { type: file, accept: docs, files_to: reviewer }
@@ -417,6 +424,7 @@ steps:
         kind: document
         only: [puro]
         label: Storage jurisdiction
+        flow: from-registry
         ask: Upload Puro's written approval of the host country's legal framework, or show the site is in a pre-approved jurisdiction.
         why: GSC accepts storage outright only in the USA, the EEA, the UK, Alberta, Saskatchewan and British Columbia. Elsewhere the framework must meet all eight rows of Table 1, and Puro decides before the audit.
         rule: GSC 3.2.11 · Table 1
@@ -959,6 +967,7 @@ steps:
       - id: validation.report
         kind: document
         label: Validation report
+        flow: from-auditor
         ask: Upload the validation report once the registry has accepted it.
         why: Acceptance marks the project Validated.
         input: { type: file, accept: docs, files_to: reviewer }
@@ -1499,6 +1508,7 @@ steps:
       - id: audit.statement
         kind: document
         label: Verification statement
+        flow: from-auditor
         ask: Upload the verification statement once the registry has reviewed it.
         why: The registry issues credits on it.
         input: { type: file, accept: docs, files_to: reviewer }
