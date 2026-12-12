@@ -19,6 +19,7 @@ Deploy the registry filter (`retrieval_filter` in `infra/lib/cortex/lambda/acces
 
 Not for `shared/puro/any/any/`:
 - `Puro_Geologically_Stored_Carbon_2024_v6.pdf`: the methodology goes under its edition, `shared/puro/puro-geologically-stored-carbon/2024-v6/`, with Puro's own file name `Geologically_Stored_Carbon_2024_6.pdf` (the first command below), so only projects on GSC 2024 v6 search it and citations name it as Puro does. The v5 copy under `2024-v5/` is no longer searched once a project's edition is 2024-v6 (`make seed-cortex`).
+- `Puro_Preliminary_Assessment_Public_Summary_GSC_2024_Granger_Carbon_Terminal_2026-03-18_NON-NORMATIVE_EXAMPLE.pdf`: Puro's public summary of one Preliminary Assessment (Granger Carbon Terminal, assessed 18 Mar 2026 under GSC 2024 v4). Puro has no rule document for the Preliminary Assessment, so this is the example the journey's Preliminary Assessment task reads, as guidance. Its criteria are GSC's, so it goes to `shared/puro/puro-geologically-stored-carbon/any/` (every GSC project, any edition; the second command below). Source: [registry.api.puro.earth/website/listing/audit_pdf/249](https://registry.api.puro.earth/website/listing/audit_pdf/249), from the Granger Carbon Terminal listing on Puro's supplier listing.
 - `Puro_General_Rules_v4.4.pdf`: Fujairah has it on its Protocols pin. Upload it to `shared/puro/any/any/`, then remove the project copy on the Cortex page, so every Puro project gets one copy.
 
 Upload (sandbox), from the repo root:
@@ -28,8 +29,10 @@ B=minrv-ew2-sandbox-cortex-intake-625239230739
 L=docs/cortex-library/mineralization
 aws s3 cp $L/protocols/puro/Puro_Geologically_Stored_Carbon_2024_v6.pdf \
   s3://$B/shared/puro/puro-geologically-stored-carbon/2024-v6/Geologically_Stored_Carbon_2024_6.pdf --checksum-algorithm SHA256
+aws s3 cp $L/protocols/puro/Puro_Preliminary_Assessment_Public_Summary_GSC_2024_Granger_Carbon_Terminal_2026-03-18_NON-NORMATIVE_EXAMPLE.pdf \
+  s3://$B/shared/puro/puro-geologically-stored-carbon/any/ --checksum-algorithm SHA256
 aws s3 cp $L/protocols/puro/   s3://$B/shared/puro/any/any/ --recursive --checksum-algorithm SHA256 \
-  --exclude "Puro_Geologically_Stored_Carbon_2024_v6.pdf"
+  --exclude "Puro_Geologically_Stored_Carbon_2024_v6.pdf" --exclude "Puro_Preliminary_Assessment_*"
 aws s3 cp $L/knowledge/templates/ s3://$B/shared/puro/any/any/ --recursive --checksum-algorithm SHA256
 aws s3 cp $L/protocols/isometric/ s3://$B/shared/isometric/any/any/ --recursive --checksum-algorithm SHA256
 for d in science law measurement; do
@@ -59,6 +62,7 @@ Each file is scanned, admitted, parsed by Bedrock Data Automation (billed per pa
 | `Puro_LCA_Guidelines_for_Suppliers_2023.pdf` | How Puro expects the life-cycle assessment | LCA, LCA update |
 | `Puro_Grievance_Policy_v1.2.pdf` | How grievances are raised and handled | Safeguards, Stakeholder consultation |
 | `Puro_Clarifications_2026-11-06.pdf` | Puro's rulings on how to apply its rules and methodologies | All |
+| `Puro_Preliminary_Assessment_Public_Summary_GSC_2024_Granger_Carbon_Terminal_2026-03-18_NON-NORMATIVE_EXAMPLE.pdf` | Puro's public summary of a GSC Preliminary Assessment (18 Mar 2026): criteria A–I (capture, biomass, logistics, storage, additionality, safeguards, leakage, SDGs, monitoring), each with its purpose (core eligibility, project development, project maturity), and the Future Facility outcome. An example, not a rule | Preliminary Assessment |
 
 ## Puro templates: `knowledge/templates/`
 
