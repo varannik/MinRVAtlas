@@ -177,7 +177,7 @@ function DocumentRow({ doc }: { doc: KnowledgeDocument }) {
         <FileText className="mt-0.5 size-3.5 shrink-0 opacity-70" aria-hidden />
         <span className="min-w-0">
           <span className="block font-semibold wrap-anywhere">{title}</span>
-          <span className="block text-[11px] opacity-65">
+          <span className="block text-[11px] wrap-anywhere opacity-65">
             {documentFormat(doc.name)} · {SCOPE_WORD[doc.scope]}
             {title !== doc.name ? ` · ${doc.name}` : ""}
           </span>
