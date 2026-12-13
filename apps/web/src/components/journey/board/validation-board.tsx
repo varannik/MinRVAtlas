@@ -46,6 +46,7 @@ export function ValidationBoard({ active }: { active: boolean }) {
   const selectTask = useJourney((state) => state.selectTask);
   const hoverTask = useJourney((state) => state.hoverTask);
   const openHistory = useJourney((state) => state.openHistory);
+  const canEdit = useJourney((state) => state.project?.canEdit ?? false);
 
   const steps = useMemo(() => plan.steps.filter((step) => onValidationFloor(step.id)), [plan.steps]);
   const registryId = plan.registry?.id ?? null;
@@ -90,6 +91,20 @@ export function ValidationBoard({ active }: { active: boolean }) {
   const lastIndex = Math.max(0, steps.findIndex((step) => step.id === hereStep));
   const quiet = !focusTask || focusTask.cortex.role === "none";
   const asleep = !held || held.look === "asleep";
+
+  // What you can do with the registry from here: it opens the document's history with registry, which holds the controls.
+  const action =
+    canEdit && heldTask && focus && stepState(focus.id, current) !== "upcoming"
+      ? held?.look === "waiting"
+        ? "Record the answer"
+        : held?.look === "ready"
+          ? "Mark it sent"
+          : held?.look === "changes"
+            ? "See what it asked"
+            : held?.look === "idle" && heldTask.flow && heldTask.flow !== "send"
+              ? "Upload it when it comes"
+              : null
+      : null;
 
   const openFocus = (lane: "cortex" | "registry") => {
     if (focus) openHistory({ step: focus.id, taskId: lane === "registry" ? (heldTask?.id ?? null) : focusTaskId, lane });
@@ -266,15 +281,28 @@ export function ValidationBoard({ active }: { active: boolean }) {
                     {held.text}
                   </span>
                   <span className="max-w-full truncate text-[9.5px] text-strata-700">{held.detail}</span>
-                  {at && at.others > 0 && focus ? (
-                    <button
-                      type="button"
-                      onClick={() => openHistory({ step: focus.id, taskId: null, lane: "registry" })}
-                      className="pointer-events-auto rounded text-[9.5px] font-semibold underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-olivine-800"
-                      style={{ color: style.ink }}
-                    >
-                      {at.others} more with {registryLabel} at this step
-                    </button>
+                  {action || (at && at.others > 0) ? (
+                    <span className="flex items-center gap-1.5 text-[9.5px] font-semibold" style={{ color: style.ink }}>
+                      {action ? (
+                        <button
+                          type="button"
+                          onClick={() => openFocus("registry")}
+                          className="pointer-events-auto rounded-full px-1.5 py-px text-[9.5px] font-bold text-white focus-visible:outline-2 focus-visible:outline-olivine-800"
+                          style={{ background: style.ink }}
+                        >
+                          {action}
+                        </button>
+                      ) : null}
+                      {at && at.others > 0 && focus ? (
+                        <button
+                          type="button"
+                          onClick={() => openHistory({ step: focus.id, taskId: null, lane: "registry" })}
+                          className="pointer-events-auto rounded underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-olivine-800"
+                        >
+                          {at.others} more at this step
+                        </button>
+                      ) : null}
+                    </span>
                   ) : null}
                 </>
               ) : null}

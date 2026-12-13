@@ -1,16 +1,23 @@
 "use client";
 
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, FileText, Upload } from "lucide-react";
 
-import { eventText, eventWho, historyOf, laneLine, when, type HistoryLane } from "@/lib/journey/history";
-import { usePlan, useJourney, type JourneyHistory } from "@/store/journey-store";
+import { isDocument, isSent } from "@/lib/journey/engine";
+import { eventText, eventWho, historyOf, laneLine, registryNow, when, type HistoryLane } from "@/lib/journey/history";
+import { stepState } from "@/lib/journey/steps";
+import type { JourneyTask } from "@/lib/journey/types";
+import { taskState, usePlan, useJourney, type JourneyHistory } from "@/store/journey-store";
 import { RegistryMark, registryStyle, toneColours } from "./board/registry-object";
+import { GHOST } from "./cortex-says";
+import { RegistryExchange } from "./registry-exchange";
 
 /**
  * The history of a step's documents, newest first: one task's (from its card in a
  * lane, or from Cortex or the registry under it) or every task's at the step (from
  * the step's core), grouped by task with each one's latest status. Cortex's events
- * are round dots, the registry's square ones in its colour.
+ * are round dots, the registry's square ones in its colour. One document's history
+ * opens with what you can do with the registry: mark it sent or record the answer
+ * for a document you send, upload what came back for one the registry sends.
  */
 export function DocumentHistory({ history }: { history: JourneyHistory }) {
   const plan = usePlan();
@@ -19,7 +26,9 @@ export function DocumentHistory({ history }: { history: JourneyHistory }) {
   const openHistory = useJourney((state) => state.openHistory);
   const closeHistory = useJourney((state) => state.closeHistory);
   const selectTask = useJourney((state) => state.selectTask);
+  const current = useJourney((state) => state.current);
   const step = plan.stepById[history.step];
+  const locked = stepState(history.step, current) === "upcoming";
   const registry = plan.registry?.label ?? "the registry";
   const style = registryStyle(plan.registry?.id);
   const task = history.taskId ? plan.taskById[history.taskId] : null;
@@ -70,6 +79,8 @@ export function DocumentHistory({ history }: { history: JourneyHistory }) {
         </div>
       </div>
 
+      {task && history.lane !== "cortex" ? <RegistryActions task={task} locked={locked} /> : null}
+
       {groups.length === 0 ? (
         <p className="rounded-xl bg-white/[0.05] px-3 py-2.5 text-[12px] text-white/70">
           {task ? `Nothing has happened to ${task.label}` : `No document at ${step.label} has been filed, drafted or sent`}
@@ -99,6 +110,15 @@ export function DocumentHistory({ history }: { history: JourneyHistory }) {
                 {latest.text}
               </span>
             </header>
+            {!task && history.lane !== "cortex" && isSent(group.task) && registryNow(group.task, group.state, registry).look === "waiting" ? (
+              <button
+                type="button"
+                onClick={() => openHistory({ step: history.step, taskId: group.task.id, lane: "registry" })}
+                className="justify-self-start pl-6 text-[11.5px] font-semibold text-[#D9D0C3] underline-offset-2 hover:underline"
+              >
+                Record {registry}&rsquo;s answer
+              </button>
+            ) : null}
             {group.state.files?.length ? (
               <p className="truncate pl-6 text-[11px] text-white/55" title={group.state.files.map((file) => file.name).join("\n")}>
                 {group.state.files.map((file) => file.name).join(" · ")}
@@ -135,5 +155,40 @@ export function DocumentHistory({ history }: { history: JourneyHistory }) {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * The registry's side of one document: the exchange for one you send; for one the
+ * registry (or its auditor) sends, a way to the task to upload it.
+ */
+function RegistryActions({ task, locked }: { task: JourneyTask; locked: boolean }) {
+  const plan = usePlan();
+  const state = useJourney((store) => taskState(store.tasks, task.id));
+  const canEdit = useJourney((store) => store.project?.canEdit ?? false);
+  const selectTask = useJourney((store) => store.selectTask);
+  if (!plan.registry || !isDocument(task) || state.status === "checking") return null;
+  if (isSent(task)) return <RegistryExchange task={task} state={state} locked={locked} inHistory />;
+  const name = plan.registry.label;
+  const from = task.flow === "from-auditor" ? `the auditor, through ${name}` : name;
+  const received = Boolean(state.files?.length);
+  return (
+    <section className="grid gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+      <p className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.14em] text-white/50 uppercase">
+        <RegistryMark registryId={plan.registry.id} look={received ? "received" : "idle"} className="h-2.5 w-5" />
+        From {name}
+      </p>
+      <p className="text-[12px] text-white/70">
+        {received ? `What ${from} sent is filed. Upload a newer one on the task if it sends one.` : `${from[0].toUpperCase()}${from.slice(1)} sends this one. When it arrives, upload it on the task and Cortex files it.`}
+      </p>
+      {!locked && canEdit ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => selectTask(task.id)} className={GHOST}>
+            <Upload className="size-3.5" />
+            {received ? "Open the task" : `Upload what ${name} sent`}
+          </button>
+        </div>
+      ) : null}
+    </section>
   );
 }

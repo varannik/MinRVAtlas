@@ -10,6 +10,7 @@ import { forgetProjects, useCortexProjects } from "@/components/cortex/cortex-pr
 import { atlasSeed, type AtlasProjectHint } from "@/lib/journey/atlas";
 import { formatLocation } from "@/lib/journey/cortex";
 import type { Tasks } from "@/lib/journey/engine";
+import { stepState } from "@/lib/journey/steps";
 import type { ScenarioId } from "@/lib/journey/types";
 import { usePlan, useJourney } from "@/store/journey-store";
 import { RegistryMark } from "./board/registry-object";
@@ -234,6 +235,8 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
   const project = useJourney((state) => state.project);
   const selectedStep = useJourney((state) => state.selectedStep);
   const selectStep = useJourney((state) => state.selectStep);
+  // The crediting period starts once the project is validated: its last validation step is behind it.
+  const validated = useJourney((state) => stepState("listed", state.current) === "done");
   const load = useJourney((state) => state.load);
   const openProject = useJourney((state) => state.openProject);
   const { reply, error: projectsError } = useCortexProjects();
@@ -349,7 +352,7 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
         {/* Floors 2 and 3 · removal ledger and calculation tree */}
         <LowerFloors requested={request.project} />
 
-        <FloorLinks hubLabel="Crediting period starts" calcLabel="How it is calculated" />
+        <FloorLinks hubLabel="Crediting period starts" calcLabel="How it is calculated" validated={validated} />
       </div>
 
       {/* Always on screen: the project, where it is, and whether it is saved. */}

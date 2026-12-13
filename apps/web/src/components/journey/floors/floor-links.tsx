@@ -2,11 +2,11 @@
 
 import { useEffect, useRef } from "react";
 
-
 /**
  * The dashed lines that tie the floors together: from the validated project
- * on the top floor down to the first monitoring period on the ledger, and
- * from the selected period down to its calculation tree. They are measured
+ * on the top floor down to the first monitoring period on the ledger, drawn only
+ * once the project is validated (no crediting period starts before), and from the
+ * selected period down to its calculation tree. They are measured
  * every frame, so they follow the 3D camera, the page's scroll and the block
  * chain's own sideways scroll. The long runs are drawn under each floor's
  * text and panels (z 1); the run into the ledger, the end points and the
@@ -91,8 +91,13 @@ const SEAM = 44;
 /** Radius of the line's turns. */
 const TURN = 18;
 
-export function FloorLinks({ hubLabel, calcLabel }: { hubLabel: string; calcLabel: string }) {
+export function FloorLinks({ hubLabel, calcLabel, validated }: { hubLabel: string; calcLabel: string; validated: boolean }) {
   const backRef = useRef<HTMLDivElement>(null);
+  // Read every frame by the loop below, which starts once.
+  const validatedRef = useRef(validated);
+  useEffect(() => {
+    validatedRef.current = validated;
+  }, [validated]);
 
   useEffect(() => {
     const floors = backRef.current?.parentElement;
@@ -122,7 +127,7 @@ export function FloorLinks({ hubLabel, calcLabel }: { hubLabel: string; calcLabe
         // The hub: a marker the validation board keeps under the validated project.
         const hub = floors.querySelector('[data-floor-anchor="hub"]');
         const first = floors.querySelector('[data-floor-anchor="first"]');
-        const hubShown = Boolean(hub && first && panel);
+        const hubShown = validatedRef.current && Boolean(hub && first && panel);
         show([r.hubPath, r.hubDrop, r.hubStart, r.hubEnd, r.hubLabel], hubShown);
         if (hubShown && hub && first && panel) {
           const from = anchorPoint(hub, "top", origin);

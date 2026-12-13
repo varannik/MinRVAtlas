@@ -20,7 +20,18 @@ const REPLY_INPUT = { type: "file", accept: ".pdf,.docx,.doc", formats: "PDF or 
  * you record what it said: accepted, or changes asked, which opens the document again
  * for its next revision. Its reply document, if it sent one, is filed in Cortex.
  */
-export function RegistryExchange({ task, state, locked }: { task: JourneyTask; state: TaskState; locked: boolean }) {
+export function RegistryExchange({
+  task,
+  state,
+  locked,
+  inHistory = false,
+}: {
+  task: JourneyTask;
+  state: TaskState;
+  locked: boolean;
+  /** Shown above the document's own history: no button to open it again. */
+  inHistory?: boolean;
+}) {
   const registry = usePlan().registry;
   const send = useJourney((store) => store.send);
   const reply = useJourney((store) => store.reply);
@@ -32,7 +43,7 @@ export function RegistryExchange({ task, state, locked }: { task: JourneyTask; s
 
   const name = registry.label;
   const exchange = state.registry;
-  const history = state.trail?.length ? (
+  const history = state.trail?.length && !inHistory ? (
     <button type="button" onClick={() => openHistory({ step: task.step, taskId: task.id, lane: "all" })} className={GHOST}>
       <History className="size-3.5" />
       History
