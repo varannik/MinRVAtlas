@@ -13,7 +13,8 @@ import type { RegistryLook, Tone } from "@/lib/journey/history";
  * Each is drawn from the registry's own mark and colours, as a raised tile with the
  * disc beside it. Puro.earth's: a rounded square in its cyan with a round cut.
  * Isometric's: a tile in its pink (#F9DFE2, rose sides) carrying its symbol, a
- * serifed I with four serifed arms along the isometric axes, in its warm black.
+ * serifed I with four serifed arms along the isometric axes, in its warm black; its
+ * answer is a hexagon, as Certify frames the mark, where Puro's is a disc.
  */
 
 export interface RegistryStyle {
@@ -95,6 +96,31 @@ interface Disc {
   /** A sheet of paper: what went, or came back. */
   paper: boolean;
   glow: boolean;
+}
+
+/**
+ * A pointy-top hexagon with rounded corners, centred on (cx, cy), `r` from the centre
+ * to a corner: Isometric's answer takes this shape, as Certify frames its mark.
+ */
+function hexagon(cx: number, cy: number, r: number, round = r * 0.16): string {
+  const corners = Array.from({ length: 6 }, (_, i) => {
+    const angle = (Math.PI / 3) * i - Math.PI / 2;
+    return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+  });
+  const toward = (from: number[], to: number[], by: number) => {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    return [from[0] + ((to[0] - from[0]) * by) / length, from[1] + ((to[1] - from[1]) * by) / length];
+  };
+  const f = (n: number) => n.toFixed(2);
+  return (
+    corners
+      .map((corner, i) => {
+        const before = toward(corner, corners[(i + 5) % 6], round);
+        const after = toward(corner, corners[(i + 1) % 6], round);
+        return `${i === 0 ? "M" : "L"}${f(before[0])} ${f(before[1])} Q${f(corner[0])} ${f(corner[1])} ${f(after[0])} ${f(after[1])}`;
+      })
+      .join(" ") + " Z"
+  );
 }
 
 /** A registry's disc colours: dark while nothing has gone, its own for what it sent back. */
@@ -193,19 +219,27 @@ function IsometricObject({ look }: { look: RegistryLook }) {
         <rect x="38" y="45" width="22" height="28" rx="2" fill="#FFFFFF" stroke={ISOMETRIC.ink} strokeWidth="1.6" />
         <path d="M42 53h14M42 58h14M42 63h9" stroke={ISOMETRIC.ink} strokeWidth="1.6" />
       </g>
-      <circle cx="135.2" cy="53.6" r="30" fill={disc.side} />
-      <circle cx="131.6" cy="56.8" r="30" fill={disc.side} />
-      <circle cx="128" cy="60" r="30" fill={disc.front} />
-      <DiscMarks disc={disc} cx={128} cy={60} r={29} ink={ISOMETRIC.ink} pale="rgba(249,223,226,.7)" />
+      {/* Its answer: a hexagon, raised like the tile, with Certify's thin light rim. */}
+      <path d={hexagon(135.2, 53.6, 33)} fill={disc.side} />
+      <path d={hexagon(131.6, 56.8, 33)} fill={disc.side} />
+      <path d={hexagon(128, 60, 33)} fill={disc.front} />
+      {disc.ghost ? null : <path d={hexagon(128, 60, 31.4)} fill="none" stroke="#FFFFFF" strokeWidth="1.1" opacity=".55" />}
+      <DiscMarks disc={disc} cx={128} cy={60} r={32} ink={ISOMETRIC.ink} pale="rgba(249,223,226,.7)" hex />
     </svg>
   );
 }
 
 /** A tick when the registry accepted, an exclamation mark when it asked for changes; a dashed ring while it has the document. */
-function DiscMarks({ disc, cx, cy, r, ink, pale }: { disc: Disc; cx: number; cy: number; r: number; ink: string; pale: string }) {
+function DiscMarks({ disc, cx, cy, r, ink, pale, hex = false }: { disc: Disc; cx: number; cy: number; r: number; ink: string; pale: string; hex?: boolean }) {
   return (
     <>
-      {disc.ghost ? <circle cx={cx} cy={cy} r={r} fill={pale} stroke={ink} strokeWidth="2.6" strokeDasharray="6 6" /> : null}
+      {disc.ghost ? (
+        hex ? (
+          <path d={hexagon(cx, cy, r)} fill={pale} stroke={ink} strokeWidth="2.6" strokeDasharray="6 6" />
+        ) : (
+          <circle cx={cx} cy={cy} r={r} fill={pale} stroke={ink} strokeWidth="2.6" strokeDasharray="6 6" />
+        )
+      ) : null}
       {disc.check ? (
         <path
           d={`M${cx - 11} ${cy + 0.5}l7.5 7.5 14.5 -15.5`}
@@ -250,7 +284,7 @@ export function RegistryMark({ registryId, look = "idle", className = "h-2 w-4" 
       <svg aria-hidden viewBox="0 0 24 12" className={`shrink-0 ${className}`}>
         <rect x="0" y="0" width="12" height="12" rx="3" fill={ISOMETRIC.pale} stroke="#E4A6A6" strokeWidth=".6" />
         <path d={ISOMETRIC_SYMBOL} fill={style.ink} transform="translate(2.2 1.6) scale(.29)" />
-        <circle cx="18.4" cy="6" r="4.4" fill={discFill} stroke={disc.ghost ? style.ink : "none"} strokeWidth="1" strokeDasharray={disc.ghost ? "2 2" : undefined} />
+        <path d={hexagon(18.4, 6, 5.6, 0.9)} fill={discFill} stroke={disc.ghost ? style.ink : "none"} strokeWidth="1" strokeDasharray={disc.ghost ? "2 2" : undefined} />
       </svg>
     );
   }
