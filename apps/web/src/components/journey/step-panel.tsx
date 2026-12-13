@@ -2,11 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, Check, ChevronDown, Lock, X } from "lucide-react";
+import { ArrowRight, BadgeCheck, Check, ChevronDown, History, Lock, X } from "lucide-react";
 
 import { nextStep, stepState, type Plan } from "@/lib/journey/steps";
 import type { JourneyStep, StepId, TaskStatus, TaskState } from "@/lib/journey/types";
 import { stepProgress, taskState, usePlan, useJourney } from "@/store/journey-store";
+import { DocumentHistory } from "./document-history";
 import { CortexAvatar, HELP_WORD, KIND_ICON, KIND_WORD, TaskCard, flowWords } from "./task-card";
 
 export const STATUS_PILL: Record<TaskStatus, { label: string; className: string }> = {
@@ -81,6 +82,8 @@ export function StepPanel({ stepId }: { stepId: StepId }) {
   const hoverTask = useJourney((state) => state.hoverTask);
   const advance = useJourney((state) => state.advance);
   const projectId = useJourney((state) => state.project?.id ?? null);
+  const history = useJourney((state) => (state.history?.step === stepId ? state.history : null));
+  const openHistory = useJourney((state) => state.openHistory);
   const listRef = useRef<HTMLDivElement>(null);
 
   const state = stepState(stepId, current);
@@ -159,6 +162,15 @@ export function StepPanel({ stepId }: { stepId: StepId }) {
             <BadgeCheck className="size-3.5" /> {step.id === "validation" ? "Open the Facility audit" : "Open the Output audit"}
           </Link>
         ) : null}
+        {verification ? null : (
+          <button
+            type="button"
+            onClick={() => openHistory({ step: stepId, taskId: null, lane: "all" })}
+            className="mt-2 ml-1.5 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-[11.5px] font-semibold text-white/85 hover:bg-white/16 hover:text-white"
+          >
+            <History className="size-3.5" /> Every document at this step
+          </button>
+        )}
         <div className="mt-3 flex items-center gap-3">
           <SegmentBar step={step} className="flex-1" />
           <span className="tabular shrink-0 text-[11.5px] font-semibold text-white">
@@ -168,6 +180,10 @@ export function StepPanel({ stepId }: { stepId: StepId }) {
       </header>
 
       <div ref={listRef} className="scroll-slim min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
+        {history ? (
+          <DocumentHistory history={history} />
+        ) : (
+        <>
         <div className="mb-3 flex items-start gap-2">
           <CortexAvatar />
           <p className="rounded-2xl rounded-tl-sm bg-[#6F663F]/[0.16] px-3 py-2 text-[12.5px] leading-snug text-white ring-1 ring-[#A8A087]/20">
@@ -245,6 +261,8 @@ export function StepPanel({ stepId }: { stepId: StepId }) {
             );
           })}
         </ul>
+        </>
+        )}
       </div>
 
       <footer className="border-t border-white/10 px-5 py-3.5">

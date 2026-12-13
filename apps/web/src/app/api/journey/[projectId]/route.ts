@@ -20,7 +20,9 @@ import { approvedValues, requirementsEnv } from "@/lib/requirements/store.server
 /**
  * A project's journey, stored per project (lib/journey/storage.server.ts).
  * GET: where the project stands and every answer, and whether this user may change it.
- * POST { version, action, taskId?, value?, files?, draft? }: answer, draft, revise (the refined draft), accept or advance.
+ * POST { version, action, taskId?, value?, files?, draft?, outcome?, note? }: answer, draft, revise (the refined
+ *   draft), accept, send (you sent the document to the registry), reply (the registry's answer: outcome
+ *   accepted or changes, with its reply document and/or a note) or advance.
  *   files: [{ name, size, key?, sha256? }]; a document Cortex reads must already be
  *   uploaded (key), and the server checks it is one this project searches.
  *   The server runs Cortex's check, so the stored status is always its verdict.
@@ -92,7 +94,9 @@ export async function POST(request: NextRequest, { params }: Context) {
 
     const { session, env, dynamo, table, project } = ready;
     // Files given on a saved project are Cortex documents it searches (spreadsheets by name).
-    if (action.action === "answer" && action.files) await checkFilings(session, env, project.id, action.files);
+    if ((action.action === "answer" || action.action === "reply") && action.files) {
+      await checkFilings(session, env, project.id, action.files);
+    }
     const from = await loadJourney(dynamo, table, session.tenantId, project.id);
     if (from.version !== version) throw new JourneyConflict(from);
     // Cortex checks with the registry values approved for the project's edition (built-in ones otherwise).
@@ -102,7 +106,8 @@ export async function POST(request: NextRequest, { params }: Context) {
         ? await approvedValues(store, { registry: project.registry, methodology: project.methodology, edition: project.edition })
         : undefined;
     const now = new Date().toISOString();
-    const outcome = applyAction(from, action, now, values);
+    // The documents' trail names who did what (the change record keeps the user id).
+    const outcome = applyAction(from, action, now, values, session.name?.trim() || undefined);
     const journey = await saveJourney(dynamo, table, {
       tenantId: session.tenantId,
       projectId: project.id,

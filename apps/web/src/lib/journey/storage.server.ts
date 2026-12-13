@@ -123,6 +123,17 @@ export function changeRecord(action: JourneyAction, outcome: Outcome) {
     if (action.value !== undefined) record.value = { S: action.value.slice(0, VALUE_IN_CHANGE) };
     if (action.files) record.files = { S: JSON.stringify(action.files) };
   }
+  if (action.action === "send" || action.action === "reply") {
+    // Which revision went, or what the registry answered on it. A reply's files go in
+    // `replyFiles`, not `files`: the graph writer links `files` as the task's documents.
+    const exchange = outcome.record.tasks[action.taskId]?.registry;
+    if (exchange) record.revision = { N: String(exchange.revision) };
+  }
+  if (action.action === "reply") {
+    record.outcome = { S: action.outcome };
+    if (action.note) record.replyNote = { S: action.note.slice(0, VALUE_IN_CHANGE) };
+    if (action.files) record.replyFiles = { S: JSON.stringify(action.files) };
+  }
   if (action.action === "advance") record.step = { S: outcome.record.current };
   return record;
 }

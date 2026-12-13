@@ -9,17 +9,16 @@ import { ArrowLeft, CircleAlert, Cloud, FolderPlus, LoaderCircle, RotateCcw, X }
 import { forgetProjects, useCortexProjects } from "@/components/cortex/cortex-projects";
 import { atlasSeed, type AtlasProjectHint } from "@/lib/journey/atlas";
 import { formatLocation } from "@/lib/journey/cortex";
-import { stepState } from "@/lib/journey/steps";
 import type { Tasks } from "@/lib/journey/engine";
 import type { ScenarioId } from "@/lib/journey/types";
-import { stepProgress, usePlan, useJourney } from "@/store/journey-store";
+import { usePlan, useJourney } from "@/store/journey-store";
+import { RegistryMark } from "./board/registry-object";
 import { FLOOR_IDS, type FloorNumber } from "./floors/floor-anchors";
 import { FloorLinks } from "./floors/floor-links";
 import { FloorLift, HereBeacon, useHereFloor } from "./floors/floor-lift";
-import { FloorHeading, StepDot, WhereCard } from "./floors/floor-parts";
+import { FloorHeading, WhereCard } from "./floors/floor-parts";
 import { JourneyQuality } from "./floors/journey-quality";
 import { LowerFloors } from "./floors/lower-floors";
-import { onValidationFloor } from "./layout";
 import { StepPanel } from "./step-panel";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -35,58 +34,10 @@ function Loading() {
   );
 }
 
-const JourneyScene = dynamic(() => import("./journey-scene").then((mod) => mod.JourneyScene), {
+const ValidationBoard = dynamic(() => import("./board/validation-board").then((mod) => mod.ValidationBoard), {
   ssr: false,
   loading: Loading,
 });
-
-// ── Validation steps, on the top floor ─────────────────────────────────────
-
-function StepRail() {
-  const current = useJourney((state) => state.current);
-  const tasks = useJourney((state) => state.tasks);
-  const selectedStep = useJourney((state) => state.selectedStep);
-  const hoveredStep = useJourney((state) => state.hoveredStep);
-  const selectStep = useJourney((state) => state.selectStep);
-  const hoverStep = useJourney((state) => state.hoverStep);
-  const plan = usePlan();
-
-  return (
-    <nav aria-label="Validation steps" className="grid gap-0.5">
-      <p className="mb-0.5 px-2 text-[10px] font-semibold tracking-[0.16em] text-sand uppercase">
-        Validation <span className="font-medium tracking-normal text-calcite/55 normal-case">· once per facility</span>
-      </p>
-      {plan.steps
-        .filter((step) => onValidationFloor(step.id))
-        .map((step) => {
-          const state = stepState(step.id, current);
-          const { done, total } = stepProgress(step, tasks);
-          const active = selectedStep === step.id || hoveredStep === step.id;
-          return (
-            <button
-              key={step.id}
-              type="button"
-              onClick={() => selectStep(selectedStep === step.id ? null : step.id)}
-              onMouseEnter={() => hoverStep(step.id)}
-              onMouseLeave={() => hoverStep(null)}
-              onFocus={() => hoverStep(step.id)}
-              onBlur={() => hoverStep(null)}
-              aria-current={state === "current" ? "step" : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-calcite ${
-                active ? "bg-calcite/15 text-calcite" : state === "upcoming" ? "text-calcite/55 hover:bg-calcite/8" : "text-calcite/90 hover:bg-calcite/8"
-              }`}
-            >
-              <StepDot state={state} />
-              <span className="min-w-0 flex-1 truncate">{step.label}</span>
-              <span className="tabular text-[11px] text-sand">
-                {done}/{total}
-              </span>
-            </button>
-          );
-        })}
-    </nav>
-  );
-}
 
 // ── Project and save state ──────────────────────────────────────────────────
 
@@ -204,21 +155,29 @@ function NewProjectNote({ base }: { base: string }) {
 }
 
 function Legend() {
-  const items = [
-    { label: "Step complete", swatch: "border-olivine-500 bg-olivine-500" },
-    { label: "Work left", swatch: "border-strata-700" },
-    { label: "You are here", swatch: "border-olivine-800 bg-olivine-600 shadow-[0_0_0_3px_rgba(178,190,139,0.5)]" },
-    { label: "Cortex, the moon over your step", swatch: "border-serpentine-500 bg-serpentine-300" },
-  ];
+  const registryId = usePlan().registry?.id ?? null;
+  const cube = (done: boolean) => (
+    <span
+      className="size-3 shrink-0"
+      style={{
+        clipPath: "polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%)",
+        background: done ? "linear-gradient(135deg, #9EAD69, #414F1B)" : "rgba(199,206,173,.45)",
+        boxShadow: done ? "none" : "inset 0 0 0 1.5px #7F8F3B",
+      }}
+    />
+  );
   return (
     <ul className="glass flex flex-wrap items-center gap-x-3.5 gap-y-1 rounded-full px-3.5 py-1.5 text-[11px] text-strata-700">
-      <li className="font-semibold text-earth">Open a step to see one disc per item</li>
-      {items.map((item) => (
-        <li key={item.label} className="flex items-center gap-1.5">
-          <span className={`size-2.5 rounded-full border-2 ${item.swatch}`} />
-          {item.label}
-        </li>
-      ))}
+      <li className="flex items-center gap-1.5">{cube(true)} Task done</li>
+      <li className="flex items-center gap-1.5">{cube(false)} Not done yet</li>
+      <li className="flex items-center gap-1.5">
+        <span className="size-2.5 rounded-full bg-[radial-gradient(circle_at_35%_30%,#EEE5DB_0%,#C7CEAD_30%,#8D8465_64%,#262C10_100%)]" />
+        Cortex, under the task you pick
+      </li>
+      <li className="flex items-center gap-1.5">
+        <RegistryMark registryId={registryId} className="h-2 w-4" />
+        The registry keeps the last status
+      </li>
     </ul>
   );
 }
@@ -264,7 +223,7 @@ function useFloorInView(root: React.RefObject<HTMLElement | null>): FloorNumber 
 
 /**
  * A project's journey as floors, from the surface down: facility validation
- * (once per facility, in 3D, with Cortex as a moon over the current step),
+ * (once per facility: the path, with Cortex and the registry in the lanes under it),
  * the removal ledger (one block per monitoring period, each through the
  * verification steps), and the calculation tree of the period selected on
  * the ledger. Dashed lines join the floors; the page always shows where the
@@ -347,48 +306,41 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
   }, [selectStep]);
 
   const panelOpen = selectedStep !== null;
-  // A validation step opened on the top floor takes the scene; the left column steps aside.
-  const floorStepOpen = panelOpen && onValidationFloor(selectedStep);
 
   return (
     <JourneyQuality requested={request.project}>
     <main ref={scrollRef} className="journey-strata scroll-slim fixed inset-0 overflow-x-clip overflow-y-auto">
       <div className="relative">
-        {/* Floor 1 · facility validation */}
+        {/* Floor 1 · facility validation: the path, Cortex and the registry */}
         <section
           id={FLOOR_IDS[1]}
           aria-label="Floor 1, facility validation"
-          className="journey-floor journey-floor--validation h-[100svh] min-h-[640px] overflow-clip"
+          className="journey-floor journey-floor--validation flex h-[100svh] min-h-[640px] flex-col overflow-clip pt-20 pb-4"
         >
-          <JourneyScene active={viewing === 1} />
-
           <div
-            className={`pointer-events-none absolute top-20 left-4 z-10 flex max-h-[calc(100%-6rem)] w-[min(19rem,calc(100vw-2rem))] flex-col gap-3 transition-opacity duration-300 sm:left-6 lg:left-8 ${
-              floorStepOpen ? "pointer-events-none opacity-0" : "opacity-100"
+            className={`flex flex-wrap items-start gap-3 px-4 transition-[padding] duration-300 sm:px-6 lg:px-8 ${
+              panelOpen ? "lg:pr-[calc(min(470px,42vw)+2.5rem)]" : ""
             }`}
           >
-            <header className="pointer-events-auto">
-              <FloorHeading floor={1} eyebrow="once per facility" title="Facility validation" sub={`${methodology} · ${place}`} />
-            </header>
+            <FloorHeading floor={1} eyebrow="once per facility" title="Facility validation" sub={`${methodology} · ${place}`} />
             {here === 1 ? (
-              <div className="pointer-events-auto">
+              <div className="w-[min(19rem,100%)]">
                 <WhereCard />
               </div>
             ) : null}
-            <div className="journey-panel scroll-slim pointer-events-auto hidden min-h-0 overflow-y-auto rounded-2xl p-2 lg:block">
-              <StepRail />
-            </div>
           </div>
 
           <div
-            className={`pointer-events-none absolute inset-x-0 bottom-5 z-10 hidden justify-center transition-opacity duration-300 md:flex ${
-              floorStepOpen ? "opacity-0" : "opacity-100"
-            }`}
+            className={`relative mx-2 min-h-0 flex-1 transition-[margin] duration-300 sm:mx-4 ${panelOpen ? "lg:mr-[calc(min(470px,42vw)+2rem)]" : ""}`}
           >
-            <div className="pointer-events-auto flex flex-col items-center gap-2">
+            <ValidationBoard active={viewing === 1} />
+          </div>
+
+          <div className={`hidden justify-center px-4 transition-opacity duration-300 md:flex ${panelOpen ? "lg:opacity-0" : ""}`}>
+            <div className="flex flex-col items-center gap-2">
               <Legend />
               <p className="text-[11px] text-strata-700">
-                Drag to look around · Pinch or ⌘-scroll to zoom · Click a step or a disc · Scroll down for the ledger
+                Click a cube for its task · a step&apos;s core for the history of its documents · a card for that document&apos;s · Scroll down for the ledger
               </p>
             </div>
           </div>

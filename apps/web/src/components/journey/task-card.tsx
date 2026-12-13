@@ -24,6 +24,8 @@ import { DraftPanel } from "./draft-card";
 import { useTaskFindings } from "./floors/journey-quality";
 import { parsePeriod } from "./floors/periods";
 import { LocationPicker } from "./location-picker";
+import { RegistryExchange } from "./registry-exchange";
+import { TaskPins } from "./task-pins";
 
 export const KIND_ICON: Record<TaskKind, typeof FileText> = {
   question: MessageCircleQuestion,
@@ -360,6 +362,8 @@ export function TaskCard({
         </CortexSays>
       ) : null}
 
+      <TaskPins task={task} />
+
       {task.reference && state.status !== "done" ? <CortexReference task={task} reference={task.reference} /> : null}
 
       {held.length ? (
@@ -444,6 +448,9 @@ export function TaskCard({
           ) : null}
         </div>
       ) : null}
+
+      {/* A document you send: where it stands with the registry, and its answer. */}
+      {state.status !== "checking" ? <RegistryExchange task={task} state={state} locked={locked} /> : null}
     </div>
   );
 }

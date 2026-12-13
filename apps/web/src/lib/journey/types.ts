@@ -137,6 +137,8 @@ export interface Registry {
   /** Requirements are in journey.yaml; otherwise listed but not selectable. */
   mapped: boolean;
   credit: { one: string; many: string };
+  /** Where a document you send goes, said under "Mark as sent" (journey.yaml submit_where). */
+  submitWhere?: string;
   pays?: string;
   evidence?: string;
   gate?: string;
@@ -171,6 +173,64 @@ export interface FiledFile {
   sha256?: string;
 }
 
+/**
+ * Where a document you send stands with the registry. You confirm that you sent it
+ * (the journey cannot see the registry's own systems), then record what the registry
+ * answered: accepted, or changes asked, which opens the document again.
+ */
+export type ExchangeStatus = "sent" | "accepted" | "changes";
+
+export interface RegistryExchange {
+  /** The revision that went last: 1 the first time it is sent. */
+  revision: number;
+  status: ExchangeStatus;
+  sentAt: string;
+  answeredAt?: string;
+  /** What the registry answered: its reply document, a note of what it said, or both. */
+  reply?: { files?: FiledFile[]; note?: string };
+}
+
+/**
+ * One thing that happened to a document, in one of the two lanes under the path:
+ * Cortex's (filed, drafted, checked) or the registry's (sent, answered, received).
+ */
+export type TrailLane = "cortex" | "registry";
+
+export type TrailWhat =
+  /** You filed a document in Cortex, or replaced the one filed before. */
+  | "uploaded"
+  | "replaced"
+  /** Cortex drafted the document; you refined its draft. */
+  | "drafted"
+  | "refined"
+  /** Cortex's verdict on it; you kept one it flagged. */
+  | "passed"
+  | "flagged"
+  | "kept"
+  /** You confirmed you sent it to the registry. */
+  | "sent"
+  /** The registry's answer, as you recorded it. */
+  | "accepted"
+  | "changes"
+  /** You uploaded what the registry or its auditor sent back. */
+  | "received"
+  /** Cortex filed the registry's reply. */
+  | "filed";
+
+export interface TrailEvent {
+  at: string;
+  lane: TrailLane;
+  what: TrailWhat;
+  /** Who did it: a person on the project, Cortex, or the registry (recorded by a person). */
+  by: "person" | "cortex" | "registry";
+  /** The person's name, when the server knows it; practice journeys have none. */
+  name?: string;
+  /** The files it concerned, by name. */
+  files?: string[];
+  revision?: number;
+  note?: string;
+}
+
 export interface TaskState {
   status: TaskStatus;
   value?: string;
@@ -180,6 +240,10 @@ export interface TaskState {
   /** Cortex's verdict on the last answer. */
   note?: string;
   at?: string;
+  /** Documents you send: where the last revision stands with the registry. */
+  registry?: RegistryExchange;
+  /** Documents only: what happened to it, oldest first (the newest MAX_TRAIL are kept). */
+  trail?: TrailEvent[];
 }
 
 /** A practice journey's starting point, by id ("fujairah-mineral", "new"); they live in the Atlas table. */

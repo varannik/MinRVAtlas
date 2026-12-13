@@ -11,7 +11,8 @@ import {
   type Tasks,
 } from "@/lib/journey/engine";
 import { ALL_TASK_IDS, planOf, stepIndex, type Plan } from "@/lib/journey/steps";
-import type { JourneyStep, ScenarioId, StepId, TaskState } from "@/lib/journey/types";
+import type { HistoryLane } from "@/lib/journey/history";
+import type { FiledFile, JourneyStep, ScenarioId, StepId, TaskState } from "@/lib/journey/types";
 
 export { stepProgress, taskState };
 
@@ -30,6 +31,16 @@ export { stepProgress, taskState };
  */
 
 type Answer = Pick<TaskState, "value" | "files">;
+
+/**
+ * The document history the step panel shows instead of its tasks: one task's
+ * (taskId), or every document at the step (taskId null), in one lane or both.
+ */
+export interface JourneyHistory {
+  step: StepId;
+  taskId: string | null;
+  lane: HistoryLane;
+}
 
 export interface JourneyProject {
   id: string;
@@ -81,6 +92,8 @@ interface JourneyState extends JourneyRecord {
   selectedTask: string | null;
   hoveredStep: StepId | null;
   hoveredTask: string | null;
+  /** The history open in the step panel, or null for the step's tasks. */
+  history: JourneyHistory | null;
   /** Bumped on every load so late answers for an earlier journey are dropped. */
   epoch: number;
   /**
@@ -105,6 +118,13 @@ interface JourneyState extends JourneyRecord {
   /** Send the draft as the person refined it, for Cortex to check again. */
   revise: (taskId: string, draft: string[]) => void;
   accept: (taskId: string) => void;
+  /** You sent the document to the registry. */
+  send: (taskId: string) => void;
+  /** What the registry answered on the revision it has. */
+  reply: (taskId: string, outcome: "accepted" | "changes", given: { note?: string; files?: FiledFile[] }) => void;
+  /** Open a document history in the step panel (opening the step), or close it. */
+  openHistory: (history: JourneyHistory) => void;
+  closeHistory: () => void;
   advance: () => Promise<void>;
   dismissError: () => void;
 }
@@ -279,6 +299,7 @@ export const useJourney = create<JourneyState>()(
       selectedTask: null,
       hoveredStep: null,
       hoveredTask: null,
+      history: null,
       epoch: 0,
 
       load: async (id, seed, restart = false) => {
@@ -298,6 +319,7 @@ export const useJourney = create<JourneyState>()(
           selectedTask: null,
           hoveredStep: null,
           hoveredTask: null,
+          history: null,
           epoch,
         });
         try {
@@ -345,6 +367,7 @@ export const useJourney = create<JourneyState>()(
           ...empty,
           selectedStep: null,
           selectedTask: null,
+          history: null,
           epoch,
         });
         try {
@@ -406,12 +429,13 @@ export const useJourney = create<JourneyState>()(
         set((state) => ({
           selectedStep: id,
           selectedTask: id ? firstOpenTask(planOf(state.tasks).stepById[id], state.tasks) : null,
+          history: null,
         })),
       selectTask: (id) =>
         set((state) => {
-          if (!id) return { selectedTask: null };
+          if (!id) return { selectedTask: null, history: null };
           const task = planOf(state.tasks).taskById[id];
-          return task ? { selectedTask: id, selectedStep: task.step } : {};
+          return task ? { selectedTask: id, selectedStep: task.step, history: null } : {};
         }),
       hoverStep: (id) => set({ hoveredStep: id }),
       hoverTask: (id) => set({ hoveredTask: id }),
@@ -429,6 +453,29 @@ export const useJourney = create<JourneyState>()(
       revise: (taskId, draft) => void run({ action: "revise", taskId, draft }, { ...taskState(get().base.tasks, taskId), draft }),
 
       accept: (taskId) => void run({ action: "accept", taskId }),
+
+      send: (taskId) => void run({ action: "send", taskId }),
+
+      reply: (taskId, outcome, given) => {
+        const action: JourneyAction = { action: "reply", taskId, outcome };
+        if (given.note?.trim()) action.note = given.note.trim();
+        if (given.files?.length) action.files = given.files;
+        void run(action);
+      },
+
+      openHistory: (history) =>
+        set((state) => {
+          const plan = planOf(state.tasks);
+          if (!plan.stepById[history.step]) return {};
+          const task = history.taskId ? plan.taskById[history.taskId] : null;
+          return {
+            history,
+            selectedStep: history.step,
+            selectedTask: task?.step === history.step ? task.id : state.selectedStep === history.step ? state.selectedTask : null,
+          };
+        }),
+
+      closeHistory: () => set({ history: null }),
 
       advance: async () => {
         const state = get();

@@ -207,6 +207,7 @@ export const REGISTRIES: Registry[] = (catalog.registries as Raw[]).map((entry) 
     evidence: optionalText(entry.evidence),
     gate: optionalText(entry.gate),
     clocks: optionalText(entry.clocks),
+    submitWhere: optionalText(entry.submit_where),
   };
 });
 

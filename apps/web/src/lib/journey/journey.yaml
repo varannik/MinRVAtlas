@@ -11,6 +11,9 @@
 #              the methodology and edition as Cortex names them (the tenancy
 #              table, and shared/<registry>/<methodology>/<edition>/ for its
 #              registry documents); a project's answers here set them in Cortex.
+#              `submit_where` says where a document you send goes; the journey
+#              cannot see the registry's systems, so you confirm each send and
+#              record the registry's answer (engine.ts send and reply).
 #   steps      The ten stations on the canvas. A task without `only` applies to
 #              every registry; `by_registry` swaps its wording (or any other
 #              field) for one registry. Until a registry is chosen, only the
@@ -69,6 +72,7 @@ catalog:
       evidence: An 11-module folder of Word and Excel templates.
       gate: Storage outside the USA, EEA, UK, Alberta, Saskatchewan and British Columbia needs Puro's written approval of the host country's legal framework (GSC Table 1) before the audit.
       clocks: Validation within 3 years of the Commitment Date (5 for geological storage). Output report at least every 12 months. Reversal notice within 5 days.
+      submit_where: In MyPuro once the facility is registered there; before that, to Puro.earth's team.
     - id: isometric
       label: Isometric
       category: technology
@@ -77,6 +81,7 @@ catalog:
       evidence: Answers to a requirement list Certify generates for the protocol and modules.
       gate: BioCCS v1.5 never names cement. Fossil fuel above 5% of feedstock mass needs a justification, and a storage permit outside five named regimes needs a licensed geoscientist's report.
       clocks: About 3 months from first PDD draft to first issuance. Verification at least once a year. Reversal notice within 1 business day.
+      submit_where: In Certify, against the project's requirement list.
     - id: verra
       label: Verra (VCS)
       category: nature

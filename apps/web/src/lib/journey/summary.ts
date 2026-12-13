@@ -6,7 +6,8 @@ import { planOf, stepState } from "./steps";
 /**
  * A saved journey as Cortex reads it (the journey___status tool, which reads it
  * from the stored item): every step with its progress and every task with its
- * status, answer, files and Cortex's note. Built here, by the same code the
+ * status, answer, files and Cortex's note, and for a document sent to the registry
+ * where it stands there (sent, accepted or changes asked, and on which revision). Built here, by the same code the
  * journey page runs, so the tool never re-derives the journey's rules.
  */
 
@@ -28,6 +29,8 @@ export interface TaskSummary {
   note?: string;
   rule?: string;
   answered_at?: string;
+  /** Documents you send: where the last revision stands with the registry, as the person recorded it. */
+  registry?: { status: string; revision: number; sent_at: string; answered_at?: string; reply_note?: string; reply_files?: string[] };
 }
 
 export interface StepSummary {
@@ -90,6 +93,13 @@ export function journeySummary(record: JourneyRecord): JourneySummary {
           if (state.draft?.length) summary.draft_lines = state.draft.length;
           if (state.note) summary.note = clip(state.note, NOTE_CHARS);
           if (state.at) summary.answered_at = state.at;
+          const exchange = state.registry;
+          if (exchange) {
+            summary.registry = { status: exchange.status, revision: exchange.revision, sent_at: exchange.sentAt };
+            if (exchange.answeredAt) summary.registry.answered_at = exchange.answeredAt;
+            if (exchange.reply?.note) summary.registry.reply_note = clip(exchange.reply.note, NOTE_CHARS);
+            if (exchange.reply?.files?.length) summary.registry.reply_files = exchange.reply.files.map((file) => file.name);
+          }
           return summary;
         }),
       };

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 
-import { floorAnchors } from "./floor-anchors";
 
 /**
  * The dashed lines that tie the floors together: from the validated project
@@ -120,13 +119,13 @@ export function FloorLinks({ hubLabel, calcLabel }: { hubLabel: string; calcLabe
         // Validated project → first period: down from the hub to the seam between
         // the floors, along it to the margin beside the ledger, down the margin
         // and in over the top of the first box. It never crosses the floor's text.
-        const scene = floors.querySelector('[data-floor-anchor="scene"]');
+        // The hub: a marker the validation board keeps under the validated project.
+        const hub = floors.querySelector('[data-floor-anchor="hub"]');
         const first = floors.querySelector('[data-floor-anchor="first"]');
-        const hubShown = Boolean(scene && first && panel && floorAnchors.hub.valid);
+        const hubShown = Boolean(hub && first && panel);
         show([r.hubPath, r.hubDrop, r.hubStart, r.hubEnd, r.hubLabel], hubShown);
-        if (hubShown && scene && first && panel) {
-          const rect = scene.getBoundingClientRect();
-          const from = { x: rect.left - origin.left + floorAnchors.hub.x, y: rect.top - origin.top + floorAnchors.hub.y };
+        if (hubShown && hub && first && panel) {
+          const from = anchorPoint(hub, "top", origin);
           const to = anchorPoint(first, "top", origin);
           const panelLeft = panel.left - origin.left;
           const panelRight = panel.right - origin.left;

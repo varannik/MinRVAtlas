@@ -1,15 +1,9 @@
 /**
- * Where the validated project sits on screen, written by the 3D scene every
- * frame (pixels inside the scene's canvas) and read by the dashed line that
- * runs from it down to the first monitoring period on the ledger floor.
- * Plain mutable state: it changes every frame and nothing re-renders on it.
+ * DOM anchors the floor links join, marked with `data-floor-anchor`: the validation
+ * board ("scene") and the validated project on it ("hub"), the first monitoring
+ * period on the ledger, the selected period, and the calculation tree.
  */
-export const floorAnchors = {
-  hub: { x: 0, y: 0, valid: false },
-};
-
-/** DOM anchors the floor links join, marked with `data-floor-anchor`. */
-export type FloorAnchor = "scene" | "first" | "selected" | "calc";
+export type FloorAnchor = "scene" | "hub" | "first" | "selected" | "calc";
 
 export const FLOOR_IDS = {
   1: "floor-validation",

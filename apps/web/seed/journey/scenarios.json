@@ -194,6 +194,370 @@
   }
  },
  {
+  "id": "puro-onboarding",
+  "name": "Practice: mineralisation on Puro.earth",
+  "place": "Practice site, ultramafic rock",
+  "tag": "Puro.earth · registry onboarding",
+  "current": "onboarding",
+  "laps": 0,
+  "seed": {
+   "setup.name": {
+    "status": "done",
+    "value": "Practice: mineralisation on Puro.earth"
+   },
+   "setup.location": {
+    "status": "done",
+    "value": "24.1, 56.2"
+   },
+   "setup.commitment": {
+    "status": "done",
+    "value": "2025-09-01"
+   },
+   "methodology.category": {
+    "status": "done",
+    "value": "technology"
+   },
+   "methodology.registry": {
+    "status": "done",
+    "value": "puro"
+   },
+   "methodology.pick": {
+    "status": "done",
+    "value": "puro-gsc"
+   },
+   "onboarding.other-schemes": {
+    "status": "done",
+    "value": "Never registered or assessed elsewhere"
+   },
+   "onboarding.qualification": {
+    "status": "done",
+    "at": "2026-12-04T09:40:00.000Z",
+    "draft": [
+     "Project Concept Note — Practice: mineralisation on Puro.earth",
+     "Operator entity and contacts: the practice operator; contacts are in the KYB / KYC file",
+     "Location: 24.1, 56.2",
+     "Methodology: Geologically Stored Carbon Edition 2024 v6",
+     "Non-technical summary: biogenic CO₂ captured at a kiln is dissolved in water and injected into ultramafic rock, where it turns into carbonate minerals",
+     "Credit estimate: about 24,000 CORCs a year: 18,000 in the first year, 24,000 in the second and third",
+     "Implementation timeline: committed 2025-09-01; first injection mid-2026; facility audit after the first monitoring period",
+     "Stakeholder engagement and PAD development: local consultation before the facility audit; the Project Activity Description follows Initial Qualification",
+     "Earlier certification attempts, including by a legal predecessor: Never registered or assessed elsewhere"
+    ],
+    "registry": {
+     "revision": 2,
+     "status": "accepted",
+     "sentAt": "2026-12-04T10:20:00.000Z",
+     "answeredAt": "2026-12-08T14:05:00.000Z",
+     "reply": {
+      "files": [
+       {
+        "name": "Initial Qualification - accepted.pdf",
+        "size": 0
+       }
+      ],
+      "note": "Initial Qualification passed."
+     }
+    },
+    "trail": [
+     {
+      "at": "2026-12-01T09:00:00.000Z",
+      "lane": "cortex",
+      "what": "drafted",
+      "by": "cortex"
+     },
+     {
+      "at": "2026-12-01T09:00:00.000Z",
+      "lane": "cortex",
+      "what": "flagged",
+      "by": "cortex",
+      "note": "Fill in the parts in brackets: entity, summary, credit estimate, timeline, stakeholder engagement."
+     },
+     {
+      "at": "2026-12-01T15:30:00.000Z",
+      "lane": "cortex",
+      "what": "refined",
+      "by": "person"
+     },
+     {
+      "at": "2026-12-01T15:30:00.000Z",
+      "lane": "cortex",
+      "what": "passed",
+      "by": "cortex",
+      "note": "All five parts of CP v1.2 4.1 are covered."
+     },
+     {
+      "at": "2026-12-02T10:00:00.000Z",
+      "lane": "registry",
+      "what": "sent",
+      "by": "person",
+      "revision": 1
+     },
+     {
+      "at": "2026-12-03T16:10:00.000Z",
+      "lane": "registry",
+      "what": "changes",
+      "by": "registry",
+      "revision": 1,
+      "note": "Give the credit estimate for each of the first three years."
+     },
+     {
+      "at": "2026-12-04T09:38:00.000Z",
+      "lane": "cortex",
+      "what": "refined",
+      "by": "person"
+     },
+     {
+      "at": "2026-12-04T09:40:00.000Z",
+      "lane": "cortex",
+      "what": "passed",
+      "by": "cortex",
+      "note": "All five parts of CP v1.2 4.1 are covered."
+     },
+     {
+      "at": "2026-12-04T10:20:00.000Z",
+      "lane": "registry",
+      "what": "sent",
+      "by": "person",
+      "revision": 2
+     },
+     {
+      "at": "2026-12-08T14:05:00.000Z",
+      "lane": "registry",
+      "what": "accepted",
+      "by": "registry",
+      "revision": 2,
+      "files": [
+       "Initial Qualification - accepted.pdf"
+      ],
+      "note": "Initial Qualification passed."
+     }
+    ]
+   },
+   "onboarding.preliminary": {
+    "status": "done",
+    "at": "2026-12-11T10:06:00.000Z",
+    "files": [
+     {
+      "name": "Preliminary Assessment - public summary.pdf",
+      "size": 0
+     },
+     {
+      "name": "Preliminary Assessment - extended report.pdf",
+      "size": 0
+     }
+    ],
+    "note": "The extended report lists three gaps for the project documents: monitoring of the bubble-point margin, the reversal register, and the host country's legal framework.",
+    "trail": [
+     {
+      "at": "2026-12-11T10:05:00.000Z",
+      "lane": "registry",
+      "what": "received",
+      "by": "person",
+      "files": [
+       "Preliminary Assessment - public summary.pdf",
+       "Preliminary Assessment - extended report.pdf"
+      ]
+     },
+     {
+      "at": "2026-12-11T10:06:00.000Z",
+      "lane": "cortex",
+      "what": "passed",
+      "by": "cortex",
+      "note": "Filed on Evidence; the extended report lists three gaps for the project documents."
+     }
+    ]
+   },
+   "onboarding.kyc": {
+    "status": "done",
+    "at": "2026-12-12T11:10:00.000Z",
+    "files": [
+     {
+      "name": "Certificate of incorporation.pdf",
+      "size": 0
+     },
+     {
+      "name": "Register of shareholders.pdf",
+      "size": 0
+     },
+     {
+      "name": "Proof of signatory rights.pdf",
+      "size": 0
+     }
+    ],
+    "registry": {
+     "revision": 1,
+     "status": "sent",
+     "sentAt": "2026-12-12T11:30:00.000Z"
+    },
+    "trail": [
+     {
+      "at": "2026-12-12T11:10:00.000Z",
+      "lane": "cortex",
+      "what": "uploaded",
+      "by": "person",
+      "files": [
+       "Certificate of incorporation.pdf",
+       "Register of shareholders.pdf",
+       "Proof of signatory rights.pdf"
+      ]
+     },
+     {
+      "at": "2026-12-12T11:10:00.000Z",
+      "lane": "cortex",
+      "what": "passed",
+      "by": "cortex",
+      "note": "The three documents the task asks for are there."
+     },
+     {
+      "at": "2026-12-12T11:30:00.000Z",
+      "lane": "registry",
+      "what": "sent",
+      "by": "person",
+      "revision": 1
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "isometric-onboarding",
+  "name": "Practice: mineralisation on Isometric",
+  "place": "Practice site, ultramafic rock",
+  "tag": "Isometric · registry onboarding",
+  "current": "onboarding",
+  "laps": 0,
+  "seed": {
+   "setup.name": {
+    "status": "done",
+    "value": "Practice: mineralisation on Isometric"
+   },
+   "setup.location": {
+    "status": "done",
+    "value": "24.1, 56.2"
+   },
+   "setup.commitment": {
+    "status": "done",
+    "value": "2025-09-01"
+   },
+   "methodology.category": {
+    "status": "done",
+    "value": "technology"
+   },
+   "methodology.registry": {
+    "status": "done",
+    "value": "isometric"
+   },
+   "methodology.pick": {
+    "status": "done",
+    "value": "isometric-bioccs"
+   },
+   "onboarding.other-schemes": {
+    "status": "done",
+    "value": "Never registered or assessed elsewhere"
+   },
+   "onboarding.eligibility": {
+    "status": "done",
+    "at": "2026-12-02T13:02:00.000Z",
+    "files": [
+     {
+      "name": "Isometric eligibility report.pdf",
+      "size": 0
+     }
+    ],
+    "note": "Eligible under BioCCS v1.5 with the In-situ Mineralization module, once the fossil share above 5% of feedstock mass is justified.",
+    "trail": [
+     {
+      "at": "2026-12-02T13:00:00.000Z",
+      "lane": "registry",
+      "what": "received",
+      "by": "person",
+      "files": [
+       "Isometric eligibility report.pdf"
+      ]
+     },
+     {
+      "at": "2026-12-02T13:02:00.000Z",
+      "lane": "cortex",
+      "what": "passed",
+      "by": "cortex",
+      "note": "Filed on Evidence. The report asks for a justification of the fossil share above 5%."
+     }
+    ]
+   },
+   "onboarding.offtake": {
+    "status": "done",
+    "value": "In negotiation",
+    "at": "2026-12-03T10:00:00.000Z"
+   },
+   "onboarding.kyc": {
+    "status": "done",
+    "value": "Practice operator Ltd · registered address and company number on file · carbon removal",
+    "at": "2026-12-05T09:00:00.000Z"
+   },
+   "onboarding.agreement": {
+    "status": "done",
+    "value": "2026-12-07",
+    "at": "2026-12-07T12:00:00.000Z"
+   },
+   "onboarding.registration": {
+    "status": "done",
+    "value": "prj_practice",
+    "at": "2026-12-09T15:00:00.000Z"
+   },
+   "onboarding.summary": {
+    "status": "done",
+    "at": "2026-12-12T15:40:00.000Z",
+    "draft": [
+     "Certify project — Practice: mineralisation on Isometric",
+     "Location: 24.1, 56.2",
+     "Pathway: BioCCS · Protocol: Biogenic Carbon Capture and Storage BioCCS v1.5",
+     "Modules: In-situ Mineralization v1.2, Biomass Feedstock Accounting v1.4, GHG Accounting v1.1, Energy Use Accounting v1.3",
+     "Description (400 characters at most): Biogenic CO₂ captured at a kiln is dissolved in water and injected into ultramafic rock, where it mineralises as carbonate."
+    ],
+    "registry": {
+     "revision": 1,
+     "status": "sent",
+     "sentAt": "2026-12-12T16:00:00.000Z"
+    },
+    "trail": [
+     {
+      "at": "2026-12-12T15:20:00.000Z",
+      "lane": "cortex",
+      "what": "drafted",
+      "by": "cortex"
+     },
+     {
+      "at": "2026-12-12T15:20:00.000Z",
+      "lane": "cortex",
+      "what": "flagged",
+      "by": "cortex",
+      "note": "Fill in the description, in 400 characters at most."
+     },
+     {
+      "at": "2026-12-12T15:39:00.000Z",
+      "lane": "cortex",
+      "what": "refined",
+      "by": "person"
+     },
+     {
+      "at": "2026-12-12T15:40:00.000Z",
+      "lane": "cortex",
+      "what": "passed",
+      "by": "cortex",
+      "note": "The description is 128 characters."
+     },
+     {
+      "at": "2026-12-12T16:00:00.000Z",
+      "lane": "registry",
+      "what": "sent",
+      "by": "person",
+      "revision": 1
+     }
+    ]
+   }
+  }
+ },
+ {
   "id": "new",
   "name": "New project",
   "place": "Location not set",
