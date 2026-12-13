@@ -16,8 +16,8 @@ import { usePlan, useJourney } from "@/store/journey-store";
 import { RegistryMark } from "./board/registry-object";
 import { FLOOR_IDS, type FloorNumber } from "./floors/floor-anchors";
 import { FloorLinks } from "./floors/floor-links";
-import { FloorLift, HereBeacon, useHereFloor } from "./floors/floor-lift";
-import { FloorHeading, WhereCard } from "./floors/floor-parts";
+import { FloorLift, HereBeacon } from "./floors/floor-lift";
+import { FloorHeading } from "./floors/floor-parts";
 import { JourneyQuality } from "./floors/journey-quality";
 import { LowerFloors } from "./floors/lower-floors";
 import { StepPanel } from "./step-panel";
@@ -243,7 +243,6 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
   const reduce = useReducedMotion();
   const plan = usePlan();
   const scenario = useJourney((state) => state.scenario);
-  const here = useHereFloor();
   const scrollRef = useRef<HTMLElement>(null);
   const viewing = useFloorInView(scrollRef);
   // The header follows what has been answered, so a new project fills in as it goes.
@@ -326,11 +325,6 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
             }`}
           >
             <FloorHeading floor={1} eyebrow="once per facility" title="Facility validation" sub={`${methodology} · ${place}`} />
-            {here === 1 ? (
-              <div className="w-[min(19rem,100%)]">
-                <WhereCard />
-              </div>
-            ) : null}
           </div>
 
           <div
@@ -355,9 +349,13 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
         <FloorLinks hubLabel="Crediting period starts" calcLabel="How it is calculated" validated={validated} />
       </div>
 
-      {/* Always on screen: the project, where it is, and whether it is saved. */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-40 flex items-start gap-3 px-4 pt-4 sm:px-6">
-        <div className="journey-panel pointer-events-auto flex min-w-0 items-center gap-1 rounded-2xl p-1">
+      {/* Always on screen: the project, where it is and what to do now (centred), and whether it is saved. */}
+      <div
+        className={`pointer-events-none fixed inset-x-0 top-0 z-40 flex items-start gap-3 px-4 pt-4 transition-[padding] duration-300 sm:px-6 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${
+          panelOpen ? "lg:pr-[calc(min(470px,42vw)+2.5rem)]" : ""
+        }`}
+      >
+        <div className="journey-panel pointer-events-auto flex max-w-full min-w-0 items-center gap-1 justify-self-start rounded-2xl p-1">
           <Link
             href="/"
             aria-label="Back to Atlas"
@@ -368,16 +366,24 @@ export function JourneyWorkspace({ request }: { request: JourneyRequest }) {
           <span className="min-w-0 truncate px-1 text-[12.5px] font-semibold">{name}</span>
           <span className="hidden shrink-0 pr-2 text-[11px] text-sand xl:inline">· {plan.registry?.label ?? "No registry yet"}</span>
         </div>
-        <div className="pointer-events-auto mx-auto hidden min-w-0 md:block">
-          <HereBeacon />
+        <div className="pointer-events-auto hidden min-w-0 md:block">
+          {/* What to do now, under it, on wide screens; the step panel says it while it is open. */}
+          <span className={panelOpen ? "" : "lg:hidden"}>
+            <HereBeacon compact />
+          </span>
+          {panelOpen ? null : (
+            <span className="hidden lg:block">
+              <HereBeacon />
+            </span>
+          )}
         </div>
-        <div className={`pointer-events-auto ml-auto hidden shrink-0 transition-opacity duration-300 sm:block ${panelOpen ? "lg:opacity-0" : ""}`}>
+        <div className={`pointer-events-auto ml-auto hidden shrink-0 justify-self-end transition-opacity duration-300 sm:block ${panelOpen ? "lg:opacity-0" : ""}`}>
           <SyncNote />
         </div>
       </div>
       <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4 md:hidden">
         <div className={`pointer-events-auto min-w-0 ${panelOpen ? "hidden" : ""}`}>
-          <HereBeacon />
+          <HereBeacon compact />
         </div>
       </div>
 
