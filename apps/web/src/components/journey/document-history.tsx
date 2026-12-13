@@ -164,7 +164,9 @@ export function DocumentHistory({ history }: { history: JourneyHistory }) {
  */
 function RegistryActions({ task, locked }: { task: JourneyTask; locked: boolean }) {
   const plan = usePlan();
-  const state = useJourney((store) => taskState(store.tasks, task.id));
+  // The stored state itself: taskState() makes a new object for a task never answered, which the store would see as a change on every read.
+  const stored = useJourney((store) => store.tasks[task.id]);
+  const state = stored ?? taskState({}, task.id);
   const canEdit = useJourney((store) => store.project?.canEdit ?? false);
   const selectTask = useJourney((store) => store.selectTask);
   if (!plan.registry || !isDocument(task) || state.status === "checking") return null;
