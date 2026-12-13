@@ -31,7 +31,7 @@ import {
 } from "./chain-layout";
 import { ChainOverview } from "./chain-overview";
 import { goToFloor } from "./floor-anchors";
-import { FloorHeading, WhereCard } from "./floor-parts";
+import { FloorHeading } from "./floor-parts";
 import { LedgerTrend } from "./ledger-trend";
 import { PeriodDetails } from "./period-details";
 import { TRACK, TRACK_LABEL, type PeriodBox, type TrackState, type TrackStep } from "./periods";
@@ -490,10 +490,7 @@ export function LedgerFloor({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const current = useJourney((state) => state.current);
   const selectStep = useJourney((state) => state.selectStep);
-  const plan = usePlan();
-  const inLoop = plan.stepById[current].phase === "verification";
   const [scrollerRef, { width: viewport }] = useElementSize<HTMLDivElement>();
   const history = ledger?.bounds ?? null;
   const daily = ledger?.daily;
@@ -581,11 +578,6 @@ export function LedgerFloor({
             </dl>
           ) : null}
         </FloorHeading>
-        {inLoop ? (
-          <aside className="w-full shrink-0 xl:w-[20rem]">
-            <WhereCard />
-          </aside>
-        ) : null}
       </div>
 
       <div className="relative z-[2] mt-6">

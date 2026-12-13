@@ -81,7 +81,7 @@ export function HereBeacon({ compact = false }: { compact?: boolean }) {
   const plan = usePlan();
   const here = useHereFloor();
   const step = plan.stepById[current];
-  const { done, total, flagged, complete } = stepProgress(step, tasks);
+  const { done, total, flagged, blocking, complete } = stepProgress(step, tasks);
   const dates = here === 2 ? formatPeriod(tasks["monitor.period"]?.value) : null;
   const nextId = complete ? null : firstOpenTask(step, tasks);
   const next = nextId ? plan.taskById[nextId] : null;
@@ -125,6 +125,11 @@ export function HereBeacon({ compact = false }: { compact?: boolean }) {
           {done}/{total}
         </span>
         {flagged > 0 ? <span className="shrink-0 text-[10.5px] font-semibold text-[#EACD9C]">{flagged} to check</span> : null}
+        {blocking > 0 ? (
+          <span className="shrink-0 text-[10.5px] font-semibold text-[#E0A79D]">
+            {blocking} block {plan.credit.many}
+          </span>
+        ) : null}
       </button>
       {compact ? null : (
         <button

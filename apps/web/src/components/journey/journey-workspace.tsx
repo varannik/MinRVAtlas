@@ -132,26 +132,26 @@ function NewProjectNote({ base }: { base: string }) {
     window.history.replaceState(null, "", `/journey?project=${encodeURIComponent(id)}`);
   };
 
+  // One line, as the other notes; the whole story on hover.
   return (
-    <div className={`${base} flex-col text-calcite/75`}>
-      <span>
-        New project, saved for you only until it is created in Cortex. Then its documents and journey are the project&apos;s.
-      </span>
+    <p
+      className={`${base} items-center text-calcite/75`}
+      title="New project, saved for you only until it is created in Cortex. Then its documents and journey are the project's, for everyone on it."
+    >
+      {canCreate ? "New project: saved for you only." : "New project: yours only until an admin creates it."}
       {canCreate ? (
         <button
           type="button"
           disabled={!named || creating}
           onClick={() => void create()}
           title={named ? "Create this project in your organisation on Cortex" : "Give the facility a name first"}
-          className="inline-flex items-center gap-1 rounded-md bg-calcite/15 px-2 py-1 font-semibold text-calcite hover:bg-calcite/25 disabled:opacity-50"
+          className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold text-calcite hover:bg-calcite/10 disabled:opacity-50"
         >
           {creating ? <LoaderCircle className="size-3 animate-spin" /> : <FolderPlus className="size-3" />}
-          {named ? "Create project" : "Name the facility to create it"}
+          {named ? "Create project" : "Name it first"}
         </button>
-      ) : reply ? (
-        <span className="opacity-80">An organisation admin creates it in Cortex.</span>
       ) : null}
-    </div>
+    </p>
   );
 }
 
