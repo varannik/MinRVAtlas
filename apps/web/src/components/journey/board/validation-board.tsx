@@ -235,7 +235,7 @@ export function ValidationBoard({ active }: { active: boolean }) {
                 }}
               />
               <span className="absolute inset-0">
-                <CortexMoon thinking={Boolean(cortex?.busy)} active={active} />
+                <CortexMoon thinking={Boolean(cortex?.busy)} active={active} zoom={zoom} />
               </span>
             </button>
             <div className="absolute -left-[90px] flex w-[180px] justify-center" style={{ top: Y.pill }}>

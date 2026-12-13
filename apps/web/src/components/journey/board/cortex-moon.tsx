@@ -17,12 +17,18 @@ const MOON_COLORS = {
  * Cortex as the board draws it: the same orb as the Cortex page, as a small moon
  * under the task it is on. `thinking` brightens it while it reviews or drafts;
  * `active` false stops drawing while the board is out of view.
+ *
+ * The board scales itself with a CSS transform (`zoom`). The canvas measures its
+ * box before that transform (offsetSize), or it would size itself to the scaled box
+ * and draw the moon off its centre; it draws at the zoomed resolution to stay sharp.
  */
-export function CortexMoon({ thinking, active }: { thinking: boolean; active: boolean }) {
+export function CortexMoon({ thinking, active, zoom }: { thinking: boolean; active: boolean; zoom: number }) {
+  const screen = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   return (
     <Canvas
       flat
-      dpr={[1, 2]}
+      resize={{ offsetSize: true }}
+      dpr={Math.min(3, Math.max(1, screen * zoom))}
       frameloop={active ? "always" : "demand"}
       camera={{ position: [0, 0, 6.4], fov: 30, near: 0.1, far: 50 }}
       gl={{ antialias: true, alpha: true, powerPreference: "low-power" }}
