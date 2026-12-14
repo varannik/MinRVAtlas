@@ -158,8 +158,8 @@ export function ValidationBoard({ active }: { active: boolean }) {
                   type="button"
                   onClick={() => selectStep(selectedStep === step.id ? null : step.id)}
                   aria-current={place === "current" ? "step" : undefined}
+                  aria-pressed={step.id === selectedStep}
                   className="absolute top-0 -left-[57px] flex h-[42px] w-[114px] flex-col items-center justify-end gap-px rounded-[9px] px-1 pb-[3px] text-center focus-visible:outline-2 focus-visible:outline-olivine-800"
-                  style={{ background: step.id === selectedStep ? "rgba(255,255,255,.8)" : "transparent" }}
                 >
                   <span className="text-[11.5px] leading-[1.15] font-semibold text-earth">{step.label}</span>
                   <span className="text-[10px] font-medium text-strata-700">
